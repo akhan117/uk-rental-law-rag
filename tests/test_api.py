@@ -189,3 +189,12 @@ def test_incomplete_model_answer_can_be_retried(client, provider):
     assert first["abstained"] and first["uncertainties"].startswith("Generation error")
     assert not api.post("/query", json=query).json()["abstained"]
     assert len(upstream.requests) == 2
+
+def test_readiness_waits_for_index_and_model(client, monkeypatch):
+    import main
+
+    c = client()
+    monkeypatch.setitem(main.RUNTIME, "ready", False)
+    assert c.get("/ready").status_code == 503
+    monkeypatch.setitem(main.RUNTIME, "ready", True)
+    assert c.get("/ready").json() == {"ready": True}

@@ -878,3 +878,24 @@ Ollama using identical inputs and disabled answer caching. Record GPU memory
 with `nvidia-smi` for each concurrency level. No LoRA run was attempted. The
 reviewed release failure showed a scope check was needed, and the current
 evidence does not establish that a tune is the next fix.
+
+## Release 2 Stage 4: LangGraph and local Kubernetes
+
+Install `requirements-langgraph.txt` with the app's constraints. Set
+`RAG_AGENT_ENGINE=langgraph` and use Agent mode. Clear the setting to return to
+the native loop. Both engines use the same prompts, tools, round limit,
+citation checks and RAG fallback. Compare the same model and corpus with
+`python eval/run_eval.py --mode agent --ids q01,q05,q11 --out RESULTS.json`.
+Gemini returned HTTP 400 during tool follow-ups and 429 rate limits on both
+engines. The six scripted agent checks passed on LangGraph.
+
+`kubernetes/raglaw.yaml` defines the Deployment and Service. On a running
+local cluster, build and load `uk-rental-law-rag:local` into its image store.
+Create a ConfigMap named `raglaw-local` with `OLLAMA_URL` set to a URL reachable
+from the pods. Apply the manifest, run `kubectl rollout status deployment/raglaw`,
+and forward the service with `kubectl port-forward service/raglaw 7860:7860`.
+Load a second locally tagged app image and roll it out with `kubectl set image
+deployment/raglaw raglaw=uk-rental-law-rag:next`; verify readiness and check the
+running image. Roll back with `kubectl rollout undo deployment/raglaw` and
+verify the restored image and `/ready`. No local cluster was available on the
+test machine, so rollout and rollback were not run there.

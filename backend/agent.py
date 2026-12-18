@@ -109,14 +109,14 @@ def run_agent(question: str, retriever, corpus: tools.Corpus, *, facts: dict | N
     result = AgentResult()
     found: list[tuple[bool, dict]] = []
 
-    for rnd in range(1, max_rounds + 1):
+    def turn(rnd: int) -> bool:
         reply = llm.chat(messages, tools.TOOL_SCHEMAS, temperature=0.0,
                          max_tokens=PLAN_MAX_TOKENS, trace=trace, stage="agent_plan")
         calls = reply.tool_calls[:MAX_CALLS_PER_ROUND]
         if not calls:
             result.stop_reason = "done"
             result.notes = reply.text.strip()
-            break
+            return True
 
         messages.append({
             "role": "assistant", "content": reply.text or "",
@@ -140,7 +140,19 @@ def run_agent(question: str, retriever, corpus: tools.Corpus, *, facts: dict | N
             result.repealed.extend(e for e in out.repealed if e not in result.repealed)
             messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name,
                              "content": out.content})
+        return False
+
+    engine = os.getenv("RAG_AGENT_ENGINE", "native").strip() or "native"
+    if engine == "native":
+        for rnd in range(1, max_rounds + 1):
+            if turn(rnd):
+                break
+    elif engine == "langgraph":
+        from agent_graph import run_turns
+        run_turns(turn, max_rounds)
     else:
+        raise ValueError("RAG_AGENT_ENGINE must be native or langgraph.")
+    if not result.stop_reason:
         result.stop_reason = "max_rounds"
 
     result.evidence = _rank_evidence(found, evidence_k)

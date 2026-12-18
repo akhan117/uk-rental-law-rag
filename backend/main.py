@@ -444,6 +444,14 @@ def health() -> dict:
     }
 
 
+@app.get("/ready")
+def ready() -> dict:
+    """Separate traffic readiness from process liveness for rolling updates."""
+    if _retriever is None or not RUNTIME["ready"]:
+        raise HTTPException(status_code=503, detail="The retriever or model is still loading.")
+    return {"ready": True}
+
+
 @app.get("/metrics", response_class=PlainTextResponse)
 def metrics() -> PlainTextResponse:
     """Prometheus exposition format."""
