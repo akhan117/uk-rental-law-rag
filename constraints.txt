@@ -4,14 +4,27 @@
 # eval/baseline_retrieval.json, so an unpinned upgrade could move a borderline
 # question and fail the build for no reason in our code.
 # Use with: pip install -r requirements.txt -c constraints.txt
-numpy==2.2.6
+#
+# Two exceptions keep the one-click setup working on every Mac; CI, Docker and
+# Windows install exactly the pins above:
+# - Intel Macs only get torch 2.2.2 (the last Intel-Mac build), which was built
+#   against NumPy 1.x and breaks at runtime under NumPy 2.
+# - onnxruntime 1.23.2 has no wheel for macOS 12, so Macs take the newest build
+#   their macOS supports, up to that version.
+numpy==2.2.6; sys_platform != "darwin" or platform_machine != "x86_64"
+numpy==1.26.4; sys_platform == "darwin" and platform_machine == "x86_64"
 transformers==4.46.3
 tokenizers==0.20.3
 huggingface_hub==0.36.2
 safetensors==0.8.0
 scikit-learn==1.7.2
 scipy==1.15.3
-onnxruntime==1.23.2
+onnxruntime==1.23.2; sys_platform != "darwin"
+onnxruntime<=1.23.2; sys_platform == "darwin"
 pydantic==2.10.4
 pydantic_core==2.27.2
 starlette==0.41.3
+# chromadb 0.5.x calls posthog's pre-6.0 capture() signature; newer posthog
+# makes every Chroma call print "Failed to send telemetry event", even with
+# telemetry switched off, which reads as an error during setup.
+posthog<6

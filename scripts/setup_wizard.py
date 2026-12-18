@@ -8,6 +8,10 @@
 The choice is written to .env (created from .env.example if missing; any other
 lines are kept). The exit code tells setup.bat / setup.command what is left to
 install: 0 = fast (nothing), 10 = private (Ollama and the model), 1 = cancelled.
+
+With --keep-existing (used when start.bat / start.command re-runs setup by
+itself, e.g. after an update), a mode already saved in .env that still works is
+kept without asking again.
 """
 from __future__ import annotations
 
@@ -28,6 +32,10 @@ GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
 
 FAST, PRIVATE, CANCELLED = 0, 10, 1
 PASTE_HINT = "Cmd+V" if sys.platform == "darwin" else "Ctrl+V, or right-click"
+SETUP_FILE = "setup.command" if sys.platform == "darwin" else "setup.bat"
+# Hosted providers the app supports, and the .env key each one needs.
+HOSTED_KEYS = {"groq": "GROQ_API_KEY", "gemini": "GEMINI_API_KEY",
+               "openrouter": "OPENROUTER_API_KEY", "openai": "LLM_API_KEY"}
 
 
 def has_local_accelerator() -> bool:
@@ -59,6 +67,44 @@ def set_env(values: dict[str, str], env_file: Path | None = None,
             lines[i] = f"{key}={pending.pop(key)}"
     lines += [f"{k}={v}" for k, v in pending.items()]
     env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def read_env(env_file: Path | None = None) -> dict[str, str]:
+    """KEY=value lines of .env (comments and blank lines skipped); {} if absent."""
+    env_file = env_file or ENV_FILE
+    if not env_file.exists():
+        return {}
+    values = {}
+    for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip().lstrip("﻿")
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip("\"'")
+    return values
+
+
+def existing_mode(env_file: Path | None = None) -> int | None:
+    """The mode an earlier setup saved, if it still works; None means ask."""
+    values = read_env(env_file)
+    provider = values.get("LLM_PROVIDER", "").lower()
+    if provider == "ollama":
+        return PRIVATE
+    key = values.get(HOSTED_KEYS.get(provider, ""), "")
+    if not key:
+        return None
+    if provider == "groq" and check_groq_key(key) is False:
+        return None
+    return FAST
+
+
+def parse_choice(text: str) -> str | None:
+    """'1' or '2' from what was typed, forgiving case, stray dots and the names."""
+    t = text.replace("﻿", "").strip().strip(".)]'\"").strip().lower()
+    if t in ("1", "fast", "f"):
+        return "1"
+    if t in ("2", "private", "p"):
+        return "2"
+    return None
 
 
 def check_groq_key(key: str) -> bool | None:
@@ -95,8 +141,8 @@ def choose_mode() -> str:
         print("     Without a graphics card, each answer can take up to a minute.")
     print()
     while True:
-        choice = ask("Type 1 or 2 and press Enter: ")
-        if choice in ("1", "2"):
+        choice = parse_choice(ask("Type 1 or 2 and press Enter: "))
+        if choice:
             return choice
         print("Please type just 1 or 2.")
 
@@ -126,7 +172,13 @@ def get_groq_key() -> str | None:
         print("and paste it here.")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    if "--keep-existing" in (sys.argv[1:] if argv is None else argv):
+        mode = existing_mode()
+        if mode is not None:
+            name = "Private" if mode == PRIVATE else "Fast"
+            print(f"Keeping the {name} mode chosen before (double-click {SETUP_FILE} to change it).")
+            return mode
     while True:
         if choose_mode() == "2":
             set_env({"LLM_PROVIDER": "ollama"})

@@ -76,3 +76,48 @@ def test_end_of_input_cancels(monkeypatch, tmp_path):
     with pytest.raises(SystemExit) as exc:
         wiz.main()
     assert exc.value.code == wiz.CANCELLED
+
+
+@pytest.mark.parametrize("typed,expected", [
+    ("1", "1"), (" 2 ", "2"), ("1.", "1"), ("2)", "2"), ("Fast", "1"), ("PRIVATE", "2"),
+    ("\ufeff1", "1"), ("p", "2"), ("3", None), ("", None), ("12", None)])
+def test_parse_choice_is_forgiving(typed, expected):
+    assert wiz.parse_choice(typed) == expected
+
+
+@pytest.mark.parametrize("env,key_ok,expected", [
+    ("LLM_PROVIDER=ollama\n", True, wiz.PRIVATE),
+    ("LLM_PROVIDER=groq\nGROQ_API_KEY=gsk_good\n", True, wiz.FAST),
+    ("LLM_PROVIDER=groq\nGROQ_API_KEY=gsk_good\n", None, wiz.FAST),   # offline: keep it
+    ("LLM_PROVIDER=groq\nGROQ_API_KEY=gsk_bad\n", False, None),       # rejected: ask again
+    ("LLM_PROVIDER=groq\nGROQ_API_KEY=\n", True, None),
+    ("LLM_PROVIDER=gemini\nGEMINI_API_KEY=abc\n", True, wiz.FAST),
+    ("LLM_PROVIDER=\n", True, None),
+    ("# LLM_PROVIDER=ollama\n", True, None),
+])
+def test_existing_mode(monkeypatch, tmp_path, env, key_ok, expected):
+    env_file = tmp_path / ".env"
+    env_file.write_text(env)
+    monkeypatch.setattr(wiz, "check_groq_key", lambda k: key_ok)
+    assert wiz.existing_mode(env_file) == expected
+
+
+def test_existing_mode_without_env_file(tmp_path):
+    assert wiz.existing_mode(tmp_path / ".env") is None
+
+
+def test_keep_existing_skips_the_question(monkeypatch, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("LLM_PROVIDER=ollama\n")
+    monkeypatch.setattr(wiz, "ENV_FILE", env)
+    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked a question"))
+    assert wiz.main(["--keep-existing"]) == wiz.PRIVATE
+
+
+def test_keep_existing_asks_when_nothing_was_chosen(monkeypatch, tmp_path):
+    code, env = _run(monkeypatch, tmp_path, ["2"])
+    assert code == wiz.PRIVATE
+    monkeypatch.setattr(wiz, "ENV_FILE", tmp_path / "nothing-here")
+    it = iter(["fast", ""] + ["2"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
+    assert wiz.main(["--keep-existing"]) == wiz.PRIVATE
