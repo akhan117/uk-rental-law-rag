@@ -7,7 +7,7 @@
 <!-- ?v= is a cache-buster: bump it whenever app.js or style.css changes. Copies
      cached before the server sent no-cache headers can otherwise be reused
      without revalidating, which silently pairs an old UI with a new backend. -->
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header>
@@ -15,7 +15,7 @@
   <p class="disclaimer">
     Legal <strong>information</strong>, not legal advice. Curated corpus
     (<span id="corpus-size">selected Acts and cases</span>), snapshot
-    <span id="snapshot-date"></span>. England residential landlord-tenant law only.
+    <span id="snapshot-date">checking snapshot date</span>. England residential landlord-tenant law only.
   </p>
 </header>
 
@@ -76,9 +76,13 @@
       <h3>How it generally applies</h3>
       <p class="how-applies-text"></p>
     </div>
-    <div class="block uncertainties-block" hidden>
+    <div class="block uncertainties-block">
       <h3>Uncertainties / what else is needed</h3>
       <p class="uncertainties-text"></p>
+    </div>
+    <div class="block claim-evidence-block" hidden>
+      <h3>Evidence for specific claims</h3>
+      <ul class="claim-evidence-list"></ul>
     </div>
     <div class="block sources-block">
       <h3>Sources</h3>
@@ -88,6 +92,7 @@
       <summary>How the agent researched this</summary>
       <ol class="agent-steps"></ol>
     </details>
+    <p class="answer-provenance"></p>
     <p class="answer-meta"></p>
   </article>
 </template>
@@ -98,15 +103,17 @@
       <h3>I can't answer this from the corpus</h3>
       <p class="abstain-text"></p>
       <p class="abstain-reason"></p>
+      <p class="abstain-uncertainties" hidden></p>
     </div>
     <div class="block sources-block near-misses" hidden>
       <h3>Closest (insufficient) matches</h3>
       <ul class="sources-list"></ul>
     </div>
+    <p class="answer-provenance"></p>
     <p class="answer-meta"></p>
   </article>
 </template>
 
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

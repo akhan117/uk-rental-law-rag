@@ -51,9 +51,13 @@ def test_launcher_starts_and_restarts_with_a_port_in_use(tmp_path):
     try:
         # Reserve a known candidate when it isn't already held by the host.
         with socket.socket() as first:
+            reserved = False
+            if WINDOWS:
+                first.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             try:
                 first.bind(("127.0.0.1", 8000))
                 first.listen()
+                reserved = True
             except OSError:
                 pass
             for _ in range(2):
@@ -67,7 +71,9 @@ def test_launcher_starts_and_restarts_with_a_port_in_use(tmp_path):
                     started_pids.add(int(pid_file.read_text().strip()))
                 assert result.returncode == 0, output
                 match = re.search(r"Ready at (http://127\.0\.0\.1:(\d+))", output)
-                assert match and int(match[2]) > 8000, output
+                assert match, output
+                if reserved:
+                    assert int(match[2]) > 8000, output
                 with opener.open(match[1] + "/health", timeout=3) as response:
                     assert response.read() == b"launcher fixture"
                 print(f"Post-install start: {time.monotonic() - start:.1f}s")

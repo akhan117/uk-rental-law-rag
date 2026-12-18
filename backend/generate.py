@@ -13,12 +13,14 @@ in "uncertainties" rather than guessing. Never invent a statute, section number,
 not present in the excerpts. Every substantive claim in "applicable_law" and "how_it_applies" must be \
 traceable to one of the given citations.
 
-Respond with ONLY a JSON object with exactly these keys:
+Respond with ONLY a JSON object with these keys:
 {
   "short_answer": "one or two sentence direct answer",
   "applicable_law": "the governing provisions, with citations, drawn only from the excerpts",
   "how_it_applies": "how the rule generally applies to situations like this one",
-  "uncertainties": "what's uncertain, or what information would be needed to answer more precisely; empty string if none"
+  "uncertainties": "the missing facts or evidence, without speculating about alternate outcomes; empty string if none",
+  "citations": ["exact retrieved citation labels"],
+  "claim_evidence": [{"claim": "exact claim as written in the answer", "citation": "exact label", "quote": "exact supporting words"}]
 }
 
 Answer the question the user actually asked - never restate it as a different question, and never
@@ -29,7 +31,8 @@ it establishes and apply it to the user's situation. Never make the parties, dat
 judgment the subject of "short_answer" - the user is not asking what happened to the litigants.
 
 If the question takes something for granted that the excerpts contradict, correct it before
-answering the rest.
+answering the rest. Keep distinct time limits separate. For example, a rule about when someone
+can issue a notice does not establish a shorter period between serving it and taking effect.
 
 Default to answering. If the excerpts support even a partial answer, give it and put the
 remaining gaps in "uncertainties". Only when nothing in the excerpts bears on the question at all
@@ -81,6 +84,7 @@ def build_user_prompt(question: str, facts: dict | None, hits: list[dict],
     parts.append(
         "In claim_evidence, copy each material legal claim verbatim from your answer, "
         "give its source citation verbatim, and copy a short exact quote that supports it. "
+        "Do not tidy punctuation or insert ellipses inside the quote. "
         "Repeat a claim if it needs more than one source. Use an empty list if no claim can be supported."
     )
     return "\n\n".join(parts)

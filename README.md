@@ -17,28 +17,43 @@ and eval-gated in CI.
 
 ## Running this if you're not a developer
 
-You don't need to install anything first, and you don't need admin rights.
+You don't need to install anything first. You need an internet connection and about 3GB of free
+space (6GB for Private mode, below).
 
 1. **Download it.** On this page, click the green **Code** button → **Download ZIP**, then
    unzip it (right-click → *Extract All* on Windows; double-click on a Mac).
 2. **Double-click `start.bat`** (Windows) or **`start.command`** (Mac).
    - Windows may say *"Windows protected your PC"*: click **More info → Run anyway**.
-   - A Mac may say it can't check the developer: **right-click** `start.command` → **Open** →
-     **Open**. This is only needed the first time.
-3. **The first time only**, it sets itself up (about 5-15 minutes) and asks one question:
+   - A Mac may say it can't verify the developer, or that the file was blocked. Open
+     **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to
+     `start.command` (on macOS 14 or older you can instead **right-click** it → **Open** →
+     **Open**). This is only needed the first time.
+3. **The first time only**, it sets itself up (about 5-15 minutes; keep the window open, and the
+   app opens by itself when it's done). It asks one question:
    - **Fast**: answers in seconds on any computer. It opens a page where you get a free key
-     from Groq (sign in with Google, click *Create API Key*, copy, paste). Questions go to
+     from Groq (sign in with Google, click *Create API Key*, copy, paste into the hidden key prompt). Questions go to
      Groq's servers.
-   - **Private**: everything stays on your computer. It downloads a 2.5GB AI model, and
-     without a graphics card each answer takes up to a minute. The setup tells you which suits
-     your computer.
+   - **Private**: everything stays on your computer, and it works without internet once set up.
+     It downloads a 2.5GB AI model, and without a graphics card each answer takes up to a
+     minute. The setup tells you which suits your computer.
+
+   On a new Windows laptop it may also need to add a free Microsoft component (the Visual C++
+   runtime): if Windows asks *"Do you want to allow this app to make changes?"*, click **Yes**.
 
 After that, double-clicking start opens the app in about 15 seconds. To switch between Fast and
 Private later, double-click `setup.bat` / `setup.command`.
 
+**If anything goes wrong**, the window says what to do, and double-clicking start again picks up
+where it stopped. A start that fails also checks and repairs the install the next time.
+
 The app keeps running quietly in the background after you close its window, until you
 restart the computer. Starting it again always starts a fresh copy, so an updated download or a
 changed setting takes effect straight away.
+
+**To uninstall**, delete the app's folder and its install folder:
+`%LOCALAPPDATA%\UKRentalLawAssistant` on Windows (paste that into the File Explorer address
+bar), or `~/Library/Application Support/UKRentalLawAssistant` on a Mac. Private mode also
+installed Ollama, which you can uninstall like any other app.
 
 > **Downloaded from GitHub?** The repo includes the parsed legislation, and setup builds the
 > search index from it. Case law is not included (see the licensing note under
@@ -76,7 +91,7 @@ frontend/  → static chat UI (vanilla JS), renders short answer → applicable 
 ```
 
 ```
-git push ──► CI ─┬─ ruff + pytest (100 tests, no model or network)
+git push ──► CI ─┬─ ruff + pytest (offline Python and frontend tests)
                  ├─ build index from committed corpus → retrieval eval (no LLM, deterministic)
                  │    gated against eval/baseline_retrieval.json, per question
                  └─ docker build → smoke test the container → push to ghcr.io (main)
@@ -84,6 +99,14 @@ weekly / manual: eval.yml → full 62-question eval on the hosted LLM, gated wit
 ```
 
 ## Curated seed corpus
+
+Answer and abstention cards show the legislation snapshot date from the processed corpus. If the
+corpus mixes fetch dates, the label uses the oldest recorded date. Rebuilding the index does
+not refresh the law. To refresh it, re-fetch the curated XML before reparsing and rebuilding.
+
+The test suite contains 135 Python cases and 4 frontend cases. The launcher smoke runs on Windows
+and macOS with a loopback fixture, exercising post-install startup, restart around a busy port,
+and the repair message on failure. Ubuntu skips that native launcher test.
 
 7 Acts, 6 Court of Appeal/Supreme Court cases, narrow topic focus (deposits, notices/possession,
 repairs, fees). **Not comprehensive** — see limitations. 417 chunks parsed (362 legislation + 55
@@ -138,7 +161,9 @@ python run_eval.py --retrieval-only   # recall + gates only: no LLM, determinist
 python run_eval.py --mode agent       # same benchmark, agent-planned retrieval
 python compare_models.py      # side-by-side table of every recorded run
 cd ..
-pip install -r requirements-dev.txt && pytest   # 100 unit/API tests, no model needed
+pip install -r requirements-dev.txt -c constraints.txt
+npm --prefix frontend ci    # Node.js 22 is used in CI
+bash scripts/check.sh       # lint, tests and syntax checks, no model needed
 ```
 
 ## Deployment and operations
@@ -189,7 +214,7 @@ corpus from the container, mount it: `-v ./data:/app/data`.
 
 Two workflows, both free on a public repo:
 
-- **`ci.yml`, every push and PR.** `ruff`; `pytest` (100 tests, all offline: the LLM is faked
+- **`ci.yml`, every push and PR.** `ruff`; `pytest` (offline Python and frontend tests: the LLM is faked
   at the HTTP layer with `httpx.MockTransport`, so the real provider adapters are what's
   tested); then it builds the index from the committed corpus and runs the **retrieval eval
   with no LLM at all**. That eval is deterministic (README Finding 5: zero in-scope questions
@@ -725,6 +750,24 @@ raising the client timeout for slow machines. Bounded now by `num_predict` plus 
 the question answers in ~8s. The lesson is that the fix for a slow generation is to bound the
 generation, not to extend the wait.
 
+## Release checks on 2026-12-18
+
+- The existing retrieval gate passed on a rebuilt 357-chunk legislation index, with 20/24 recall
+  and no per-question regression. The 62-question generation gate passed with Gemini Flash:
+  18/24 citation matches, 2/24 hallucinated-authority flags, 14/14 out-of-scope abstentions,
+  and 6 skips for unavailable case evidence. Gemini took 2.3s at the median and 8.2s at the
+  95th percentile across scored requests. Groq Fast returned HTTP 403, so Fast answer latency
+  and cost per answer remain unmeasured.
+- On this Windows host, the three-question Ollama Qwen3 4B check took 36.6s at the median
+  and 45.7s at the 95th percentile. This small sample missed the local latency target.
+- A post-install Windows launch served the live page in 9.7s with browser opening disabled.
+  Clean Windows and macOS installations and a native macOS restart remain unverified here.
+- In an engineering review of gold questions q01, q04, q05 and q11 served through the live app,
+  all five displayed excerpts supported the claims attached to them. The q05 answer also
+  added an enjoyment condition to its general repair explanation without attaching supporting
+  evidence for that condition. Keep the review target at full support for every material claim,
+  including claims without a displayed excerpt. This small sample exposed a remaining gap.
+
 ## Known limitations
 
 - **Snapshot, not live.** Corpus reflects legislation.gov.uk/Find Case Law content as fetched on
@@ -736,9 +779,11 @@ generation, not to extend the wait.
   in-progress amendments with `<Repeal>`/`<Addition>` spans; this pipeline drops `<Repeal>` text
   and keeps `<Addition>` text as a heuristic for "current," rather than resolving exact
   commencement dates. Usually right, occasionally produces an empty/thin chunk (see Finding 1).
-- **Citation faithfulness is checked, not guaranteed.** `backend/verify.py` flags references the
-  retrieved evidence doesn't support, but it matches on section/Ground numbers — it catches an
-  invented authority, not a real one applied to the wrong proposition.
+- **Citation checks and claim evidence.** The answer is withheld when a citation checker finds
+  a statutory reference or UK neutral case citation unsupported by retrieval. Where the model
+  supplies a claim and quote, the app checks that the claim appears in the answer and that the
+  quote appears verbatim in the named retrieved excerpt. A matching quote can still be irrelevant
+  or incomplete. Use the attached excerpts for review and the full sources for context.
 - **Conceptual/multi-hop questions still retrieve poorly.** "How does eviction work now that s.21
   is gone?" needs two facts from different chunks (shortholds abolished; possession only on
   Schedule 2 grounds) and no single chunk states the combination. Hybrid retrieval, reranking and
@@ -752,10 +797,8 @@ generation, not to extend the wait.
   is measurably the wrong trade — see Finding 4.
 - **Latency is ~6s for a well-formed question, ~9-12s for one that needs rewriting**, since the
   cascade only pays for the extra model call when the first retrieval comes back thin.
-- **Case citations are not verified.** `verify.py` checks statutory references Act-qualified, but
-  nothing checks neutral citations — the model was observed emitting "[2013] EWCA Civ 1606" where
-  the real citation is 1600, and a one-digit error in a neutral citation points at a different case
-  entirely.
+- **Case verification is limited to UK neutral citation formats.** A citation must match metadata
+  on a retrieved case record. The published legislation-only build cannot verify case citations.
 - **Topic gaps remain**: HMO licensing and HHSRS (Housing Act 2004 Parts 1-3), service charges
   (LTA 1985 ss.18-30), and Rent Repayment Orders are still absent.
 - **No National Archives licence has been obtained.** Docs.pdf §2 lists this as a prerequisite for

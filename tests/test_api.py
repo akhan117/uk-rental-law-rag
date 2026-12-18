@@ -169,3 +169,23 @@ def test_model_failure_does_not_echo_provider_body(client, provider):
     response = client().post("/query", json={"question": "rent increase notice?"})
     assert response.status_code == 502
     assert "private fixture key" not in response.text
+
+
+def test_draft_repeal_reference_keeps_confirmed_notice_without_conflicting_warning(client, provider, monkeypatch):
+    monkeypatch.setattr(main, "repealed_in", lambda text: [MANIFEST[0]])
+    provider(json_reply(dict(ANSWER, applicable_law="Housing Act 1988, s.21 was repealed.")))
+    body = client().post("/query", json={"question": "What is a section 21 notice?"}).json()
+    assert body["abstained"]
+    assert body["unsupported_citations"] == ["housing act 1988|s21"]
+    assert "no longer in force" in body["uncertainties"]
+    assert "unverified" not in body["uncertainties"]
+
+
+def test_incomplete_model_answer_can_be_retried(client, provider):
+    upstream = provider(json_reply(dict(ANSWER, how_it_applies="")), json_reply(ANSWER))
+    api = client(cache_size=10)
+    query = {"question": "rent increase notice?"}
+    first = api.post("/query", json=query).json()
+    assert first["abstained"] and first["uncertainties"].startswith("Generation error")
+    assert not api.post("/query", json=query).json()["abstained"]
+    assert len(upstream.requests) == 2

@@ -299,13 +299,20 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
         note = ("The draft used an unverified citation." if unsupported
                 else "The retrieved material did not support a complete answer.")
         resp = _abstain("I couldn?t verify an answer from the retrieved sources.", note, _sources(hits))
-        notes = [user_note(repealed)] if repealed else []
-        if unsupported:
-            notes.append(format_warning(unsupported))
+        notes = ["Generation error: the model returned an incomplete answer."] if incomplete else []
+        if repealed:
+            notes.append(user_note(repealed))
+        # A confirmed repeal is explained from the manifest. Don't label the
+        # same reference unverified in the user-facing note about the draft.
+        known_repeals = {f'{entry["citation"].split(",", 1)[0].lower()}|{entry["ref"]}' for entry in repealed}
+        warnings = [ref for ref in unsupported if ref not in known_repeals]
+        if warnings:
+            notes.append(format_warning(warnings))
         resp.uncertainties = "\n\n".join(notes)
         resp.unsupported_citations = unsupported
         resp.agent_steps = steps
-        trace.outcome.update(abstained=True, gate="answer_verification", unsupported_citations=len(unsupported))
+        trace.outcome.update(abstained=True, gate="answer_verification",
+                             unsupported_citations=len(unsupported), generation_failed=incomplete)
         yield "answer", resp
         return
 
@@ -367,7 +374,7 @@ def _with_meta(resp: QueryResponse, trace: Trace, cached: bool = False) -> Query
 
 
 def _cacheable(resp: QueryResponse) -> bool:
-    return not resp.uncertainties.startswith("Generation error")
+    return not resp.unsupported_citations and not resp.uncertainties.startswith("Generation error")
 
 
 def _events(req: QueryRequest, cached: QueryResponse | None) -> Iterator[tuple[str, object]]:

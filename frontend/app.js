@@ -4,8 +4,6 @@ const questionInput = document.getElementById("question");
 const factsToggle = document.getElementById("facts-toggle");
 const factsFields = document.getElementById("facts-fields");
 
-document.getElementById("snapshot-date").textContent = new Date().toISOString().slice(0, 10);
-
 factsToggle.addEventListener("click", () => {
   const expanded = factsToggle.getAttribute("aria-expanded") === "true";
   factsToggle.setAttribute("aria-expanded", String(!expanded));
@@ -46,17 +44,34 @@ function renderSourceItem(source) {
   return li;
 }
 
+function renderProvenance(node, data) {
+  const snapshot = data.law_as_of ? "Law as of " + data.law_as_of : "Law snapshot date unavailable";
+  node.querySelector(".answer-provenance").textContent = `${snapshot}. ${data.legal_notice}`;
+}
+
+function renderClaimEvidence(node, data) {
+  const sources = new Map((data.sources || []).map((source) => [source.chunk_id, source]));
+  const list = node.querySelector(".claim-evidence-list");
+  for (const link of data.claim_evidence || []) {
+    const source = sources.get(link.chunk_id);
+    if (!source) continue;
+    const item = renderSourceItem({ ...source, text: link.quote });
+    const claim = document.createElement("p");
+    claim.textContent = link.claim;
+    item.prepend(claim);
+    list.appendChild(item);
+  }
+  node.querySelector(".claim-evidence-block").hidden = list.children.length === 0;
+}
+
 function renderAnswer(data) {
   const tpl = document.getElementById("answer-template");
   const node = tpl.content.cloneNode(true);
   node.querySelector(".short-answer-text").textContent = data.short_answer;
   node.querySelector(".applicable-law-text").textContent = data.applicable_law;
   node.querySelector(".how-applies-text").textContent = data.how_it_applies;
-  if (data.uncertainties) {
-    const block = node.querySelector(".uncertainties-block");
-    block.hidden = false;
-    node.querySelector(".uncertainties-text").textContent = data.uncertainties;
-  }
+  node.querySelector(".uncertainties-text").textContent = data.uncertainties || "None identified.";
+  renderClaimEvidence(node, data);
   const list = node.querySelector(".sources-list");
   (data.sources || []).forEach((s) => list.appendChild(renderSourceItem(s)));
   if (data.agent_steps && data.agent_steps.length) {
@@ -65,6 +80,7 @@ function renderAnswer(data) {
     const steps = trace.querySelector(".agent-steps");
     data.agent_steps.forEach((s) => steps.appendChild(renderStep(s)));
   }
+  renderProvenance(node, data);
   renderMeta(node.querySelector(".answer-meta"), data.meta);
   return node;
 }
@@ -97,12 +113,16 @@ function renderAbstain(data) {
   const node = tpl.content.cloneNode(true);
   node.querySelector(".abstain-text").textContent = data.short_answer;
   node.querySelector(".abstain-reason").textContent = data.scope_note || "";
+  const warnings = node.querySelector(".abstain-uncertainties");
+  warnings.textContent = data.uncertainties || "";
+  warnings.hidden = !data.uncertainties;
   if (data.sources && data.sources.length) {
     const block = node.querySelector(".near-misses");
     block.hidden = false;
     const list = node.querySelector(".sources-list");
     data.sources.forEach((s) => list.appendChild(renderSourceItem(s)));
   }
+  renderProvenance(node, data);
   renderMeta(node.querySelector(".answer-meta"), data.meta);
   return node;
 }
@@ -210,6 +230,7 @@ async function streamQuery(question, facts, mode, handlers) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
 
   for (;;) {
     const { done, value } = await reader.read();
@@ -233,10 +254,16 @@ async function streamQuery(question, facts, mode, handlers) {
 
       if (event === "step") handlers.onStep(data);
       else if (event === "sources") handlers.onSources(data);
-      else if (event === "answer") handlers.onAnswer(data);
-      else if (event === "error") handlers.onError(data.detail || "unknown error");
+      else if (event === "answer") {
+        handlers.onAnswer(data);
+        finished = true;
+      } else if (event === "error") {
+        handlers.onError(data.detail || "unknown error");
+        finished = true;
+      }
     }
   }
+  if (!finished) throw new Error("The connection closed before an answer arrived.");
 }
 
 /** The retrieved sources, shown while the answer is still being generated. */
@@ -273,6 +300,7 @@ function renderSourcesPreview(data) {
   // The backend learns this from its startup warm-up, which takes a few seconds,
   // so the page can load before the answer is known. Poll briefly rather than
   // give up and leave the user with no indication either way.
+  const snapshot = document.getElementById("snapshot-date");
   let described = false;
   for (let attempt = 0; attempt < 15; attempt++) {
     let info;
@@ -284,6 +312,7 @@ function renderSourcesPreview(data) {
       return; // The page works fine without this; never block on it.
     }
 
+    if (snapshot) snapshot.textContent = info.law_as_of || "unknown";
     if (info.corpus) {
       const c = info.corpus;
       document.getElementById("corpus-size").textContent =

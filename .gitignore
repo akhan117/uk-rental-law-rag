@@ -22,6 +22,8 @@ data/processed/*
 documents/
 package.json
 package-lock.json
+!/frontend/package.json
+!/frontend/package-lock.json
 
 # Editor / local tool config
 .claude/
@@ -30,5 +32,6 @@ package-lock.json
 .DS_Store
 Thumbs.db
 
-# Server logs written by start.bat / start.command
+# Server logs and the setup marker written by start.bat / start.command
 logs/
+.setup-done
