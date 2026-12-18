@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import llm
 from schemas import ClaimEvidence
 
@@ -38,7 +40,10 @@ Default to answering. If the excerpts support even a partial answer, give it and
 remaining gaps in "uncertainties". Only when nothing in the excerpts bears on the question at all
 should you say so - and then put exactly one short sentence in "short_answer" ("The retrieved
 sources don't cover this."), leave "applicable_law" and "how_it_applies" empty, and explain what
-is missing in "uncertainties". Never write an essay about what the excerpts do or don't contain."""
+is missing in "uncertainties". Keep the answer concise. Cite each distinct rule once, and avoid repeating it
+across fields. If a rule depends on an exception or condition, quote one complete sentence from the
+source that states both the condition and its scope. Put that quote on its own line and attach it in
+claim_evidence. Do not apply a condition from one subsection to a different subsection."""
 
 
 def build_user_prompt(question: str, facts: dict | None, hits: list[dict],
@@ -204,8 +209,48 @@ def generate_answer(question: str, facts: dict | None, hits: list[dict],
             "citations": [],
         }
     answer = {f: result.get(f, "") for f in ANSWER_FIELDS}
-    return {**answer, "citations": cited,
-            "claim_evidence": verify_claim_evidence(parsed.get("claim_evidence"), answer, hits)}
+    evidence = verify_claim_evidence(parsed.get("claim_evidence"), answer, hits)
+    if omit_unverified_conditions(answer, evidence):
+        answer["uncertainties"] = "The retrieved evidence did not verify every condition in the draft."
+        if not answer["short_answer"]:
+            answer["short_answer"] = (
+                "See the information supported by the retrieved excerpts below." if answer["applicable_law"] or answer["how_it_applies"]
+                else "The retrieved sources don't establish an answer to this question."
+            )
+        evidence = verify_claim_evidence(parsed.get("claim_evidence"), answer, hits)
+    return {**answer, "citations": cited, "claim_evidence": evidence}
+
+
+# Require the rule and its condition together. A quote that supports only the
+# first half can otherwise lend false authority to a qualifier from another law.
+_CONDITION = re.compile(
+    r"\b(?:if|unless|provided(?: that)?|only (?:when|where|in cases)|"
+    r"subject to|on condition that|except (?:when|where|if)|as long as)\b",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r'(?<=[.!?])\s+(?=[A-Z"\u201c])|\n+')
+
+
+def _without_quote_marks(text: str) -> str:
+    return " ".join(text.split()).strip(' \"\u201c\u201d').rstrip(".").strip(' \"\u201c\u201d')
+
+
+def omit_unverified_conditions(answer: dict[str, str], evidence: list[ClaimEvidence]) -> bool:
+    """Remove conditional statements unless the linked source states them verbatim."""
+    quoted = {_without_quote_marks(link.quote) for link in evidence
+              if _without_quote_marks(link.claim) == _without_quote_marks(link.quote)}
+    removed = False
+    for field in ANSWER_FIELDS:
+        parts = _SENTENCE.split(answer[field])
+        keep = []
+        for part in parts:
+            if _CONDITION.search(part) and _without_quote_marks(part) not in quoted:
+                removed = True
+            else:
+                keep.append(part)
+        if len(keep) < len(parts):
+            answer[field] = " ".join(part.strip() for part in keep if part.strip())
+    return removed
 
 
 def verify_claim_evidence(raw, answer: dict, hits: list[dict]) -> list[ClaimEvidence]:

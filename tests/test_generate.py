@@ -73,3 +73,33 @@ def test_claim_evidence_must_match_the_answer_and_the_named_source():
                                    dict(link, claim="An unrelated claim."),
                                    dict(link, citation="Act s.12")], answer, [source])
     assert [item.chunk_id for item in links] == ["11"]
+
+def test_adjacent_subsection_cannot_qualify_general_repair_duty(provider):
+    # Dev regression from the live q05 answer. The quote belongs to subsection
+    # (1B), which explicitly limits subsection (1A), not the general duty.
+    claim = ("The landlord must keep the structure and installations in repair, "
+             "provided the disrepair affects the tenant's enjoyment.")
+    evidence = {"chunk_id": "11-1B", "citation": "Landlord and Tenant Act 1985, s.11(1B)",
+                "text": "Nothing in subsection (1A) requires repair unless disrepair affects enjoyment."}
+    draft = dict(ANSWER, short_answer="The landlord must keep the structure in repair.",
+                 how_it_applies=claim,
+                 claim_evidence=[{"claim": claim, "quote": evidence["text"],
+                                  "citation": evidence["citation"]}])
+    provider(json_reply(draft))
+    answer = generate.generate_answer("What does section 11 require landlords to repair?",
+                                      None, [*_hits(), evidence])
+    assert answer["short_answer"] == draft["short_answer"]
+    assert answer["how_it_applies"] == ""
+    assert "did not verify" in answer["uncertainties"]
+    assert not answer["claim_evidence"]
+
+
+def test_conditions_supported_in_full_are_retained():
+    from schemas import ClaimEvidence
+
+    rule = "The duty applies only when the condition is met."
+    answer = dict.fromkeys(generate.ANSWER_FIELDS, "")
+    answer["applicable_law"] = rule
+    assert not generate.omit_unverified_conditions(
+        answer, [ClaimEvidence(claim=rule, quote=rule, chunk_id="rule")])
+    assert answer["applicable_law"] == rule
