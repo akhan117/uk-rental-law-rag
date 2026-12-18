@@ -456,6 +456,10 @@ def main_cli(argv: list[str] | None = None) -> int:
         print("\n=== CHECK ===")
         print("\n".join(f"FAIL  {f}" for f in failures) or "All gated metrics within bounds.")
 
+    if directory := os.environ.get("RAG_MLFLOW_DIR"):
+        from track_run import log_eval
+        print(f"MLflow run: {log_eval(directory, payload, CHUNK_META, cfg, failures if args.check else None)}")
+
     if args.summary_md:
         rows = [(k, scoring.fmt(v) if isinstance(v, dict) else v) for k, v in summary.items()]
         md = [f"### Eval: {model_label}", "", "| metric | value |", "|---|---|"]

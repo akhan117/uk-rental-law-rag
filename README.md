@@ -841,3 +841,40 @@ Compare recall and latency in the two JSON files. Both passed at 20/24 recall on
 was 54/143ms. pgvector on the local PGlite PostgreSQL engine over a socket was
 131/319ms. Native PostgreSQL server performance was not measured. The first
 database import wrote 357 chunks and an identical rerun wrote zero.
+
+## Release 2 Stage 2: local tracking, registry and monitoring
+
+Install `requirements-mlops.txt` with the app's constraints and set
+`RAG_MLFLOW_DIR` to a local directory. Run the usual eval command. MLflow stores
+each run with a model, prompt sources and digest, corpus digest, scores, timing,
+and cost per generated request when rates are known. A retrieval-only run has
+no generation cost to measure. A hosted run without configured rates records
+that cost is unknown. Start MLflow UI against the local SQLite database in that
+directory (`mlflow ui --backend-store-uri sqlite:///ABSOLUTE_PATH/tracking.db`).
+
+Register each installed Ollama model with `python eval/model_registry.py register
+qwen3:4b`. Set the active version with `python eval/model_registry.py promote 2`.
+Set the app's `LLM_MODEL` from the output of `python eval/model_registry.py resolve`
+and restart. Roll back by promoting the previous version, resolving it and
+restarting again. The registry stores references and checks weight digests.
+Keep the underlying models in Ollama. Locally I registered two versions,
+promoted qwen3.5:4b and resolved qwen3:4b after rolling back. The retrieval
+eval logged its 20/24 recall to the local MLflow store.
+
+To view live metrics, run RagLaw on a host interface reachable from Docker at
+port 7860 and run `docker compose -f monitoring/compose.yml up`. Open Grafana at
+`http://localhost:3000` and select RagLaw service. Prometheus scrapes `/metrics`
+every five seconds. The three panels show p50/p95, request errors and tokens.
+
+## Release 2 Stage 3: GPU serving and fine-tuning
+
+vLLM was blocked on this Windows machine. WSL had no installed distribution,
+and no Docker CLI or service was available. There is no vLLM serving or
+GPU-memory comparison to report. With a working local Linux GPU runtime and
+the same compatible model weights, use `LLM_PROVIDER=openai` with the server's
+local `/v1` URL and served model ID. Compare repeated runs of
+`python eval/benchmark.py --n 30 --concurrency N --out RESULTS.json` against
+Ollama using identical inputs and disabled answer caching. Record GPU memory
+with `nvidia-smi` for each concurrency level. No LoRA run was attempted. The
+reviewed release failure showed a scope check was needed, and the current
+evidence does not establish that a tune is the next fix.
