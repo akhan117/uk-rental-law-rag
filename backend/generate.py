@@ -166,10 +166,30 @@ ANSWER_SCHEMA = {
     "required": ANSWER_FIELDS,
 }
 
+_GENERAL_REPAIR_DUTY = re.compile(
+    r"what (?:must|does) (?:a|my|the) landlord (?:have to )?keep in repair"
+    r"(?: under (?:section|s\.?)\s*11(?:\(1\))?"
+    r"(?: of (?:the )?landlord and tenant act 1985)?)?[?.]?",
+    re.IGNORECASE,
+)
+
+
+def select_answer_evidence(question: str, hits: list[dict]) -> list[dict]:
+    """Use the actual list of duties for questions asking for that list."""
+    if _GENERAL_REPAIR_DUTY.fullmatch(" ".join(question.split())):
+        duties = [hit for hit in hits
+                  if hit["chunk_id"] == "landlord-and-tenant-act-1985:section-11-1"]
+        # Subsection (1B) qualifies the extension in (1A). Presenting that
+        # excerpt for the general duty tempts the model to apply it to (1).
+        if duties:
+            return duties
+    return hits
+
 
 def generate_answer(question: str, facts: dict | None, hits: list[dict],
                     legal_question: str | None = None,
                     repeal_note: str | None = None, trace=None) -> dict:
+    hits = select_answer_evidence(question, hits)
     user_prompt = build_user_prompt(question, facts, hits, legal_question, repeal_note)
     allowed = [h.get("citation") or h.get("case_name", "") for h in hits]
     # max_tokens bounds a degenerate loop; repeat_penalty (Ollama only) makes one

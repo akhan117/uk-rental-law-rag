@@ -93,6 +93,16 @@ def test_adjacent_subsection_cannot_qualify_general_repair_duty(provider):
     assert "did not verify" in answer["uncertainties"]
     assert not answer["claim_evidence"]
 
+    duty = next(chunk for chunk in CHUNKS
+                if chunk["chunk_id"] == "landlord-and-tenant-act-1985:section-11-1")
+    fake = provider(json_reply(draft))
+    answer = generate.generate_answer(case["question"], None, [*_hits(), duty, evidence])
+    prompt = fake.requests[0]["messages"][-1]["content"]
+    assert duty["citation"] in prompt
+    assert evidence["text"] not in prompt
+    assert answer["citations"] == []
+    assert not answer["claim_evidence"]
+
 
 def test_conditions_supported_in_full_are_retained():
     from schemas import ClaimEvidence

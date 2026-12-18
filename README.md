@@ -104,7 +104,7 @@ Answer and abstention cards show the legislation snapshot date from the processe
 corpus mixes fetch dates, the label uses the oldest recorded date. Rebuilding the index does
 not refresh the law. To refresh it, re-fetch the curated XML before reparsing and rebuilding.
 
-The test suite contains 135 Python cases and 4 frontend cases. The launcher smoke runs on Windows
+The test suite contains 142 Python cases and 4 frontend cases. The launcher smoke runs on Windows
 and macOS with a loopback fixture, exercising post-install startup, restart around a busy port,
 and the repair message on failure. Ubuntu skips that native launcher test.
 
@@ -825,6 +825,15 @@ regression in `eval/dev_claims.json`. The live Gemini q05 answer omitted the
 misapplied condition. I reviewed four live answers and their three displayed
 quote links. All three links supported their claims. One answer had no
 displayed quote, and the guard does not cover every possible unsupported inference.
+Direct questions about what section 11 requires the landlord to keep in repair
+use subsection 11(1) when it is retrieved. Subsection 11(1B) qualifies the
+separate extension in 11(1A).
+
+For direct questions about keeping a deposit for fair wear and tear, the answer
+uses Housing Act 2004 Schedule 10 paragraph 4A(5) when the corpus contains the
+operative passage. The answer describes the custodial scheme procedure covered by
+that paragraph and links each legal statement to its source quote. If the passage
+is unavailable or excluded by a source filter, the app abstains.
 
 The unchanged 62-question generation gate passed with 15/24 correct citations
 and 1/24 hallucination flags. The Chroma retrieval gate also passed at 20/24.
@@ -927,7 +936,8 @@ Service passed strict Kubernetes 1.33 schema validation.
 
 ## Local tooling for the blocked Release 2 stages
 
-Installed on the development laptop (Windows 11 Home), all free, set up but not yet used for measurements:
+Free tools installed on the development laptop (Windows 11 Home). See the
+measurements in the next section.
 
 | Tool | Version | Start / stop |
 |---|---|---|
@@ -949,7 +959,9 @@ pessimistic and vary run to run. Treat comparisons between rows as indicative.
 
 **AC25: native PostgreSQL 17.12 with pgvector 0.8.1 vs Chroma.** Same snapshot,
 same command (`run_eval.py --retrieval-only --check ...`), run once per backend.
-Both passed the unchanged retrieval gate.
+Both passed the unchanged retrieval gate. This run used the legislation-only
+snapshot recorded in the result files (362 parsed chunks, 357 indexed). The
+full local corpus described above includes the case-law chunks.
 
 | Backend | Recall@6 | Out-of-scope stopped | p50 / p95 |
 |---|---|---|---|

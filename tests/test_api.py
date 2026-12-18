@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -60,6 +61,39 @@ def test_keyword_gate_abstains_without_calling_the_model(client):
     body = client().post("/query", json={"question": "Eviction notice in Scotland?"}).json()
     assert body["abstained"] and "Scotland" in body["scope_note"]
     assert body["meta"]["llm_calls"] == 0
+
+
+@pytest.mark.parametrize("source_type", ["legislation", "case"])
+def test_wear_and_tear_deposit_uses_the_operative_paragraph(client, source_type):
+    api = client()
+    path = Path(__file__).resolve().parents[1] / "data/processed/legislation_chunks.jsonl"
+    chunk = next(
+        chunk for chunk in map(json.loads, path.read_text(encoding="utf-8").splitlines())
+        if chunk["chunk_id"].endswith("absent-or-uncooperative-landlord-or-tenant")
+    )
+    unrelated_case = dict(CHUNKS[0], source_type="case", citation="[2016] UKSC 40")
+    chunks = [chunk, unrelated_case, *CHUNKS]
+    main.set_retriever(FakeRetriever(chunks=chunks), tools.Corpus(chunks, manifest=MANIFEST))
+    response = api.post("/query", json={
+        "question": "Can my landlord keep my deposit for normal wear and tear?",
+        "filters": {"source_type": source_type},
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["meta"]["llm_calls"] == 0
+    if source_type == "case":
+        assert body["abstained"] and not body["citations"] and not body["claim_evidence"]
+        return
+    assert not body["abstained"] and not body["unsupported_citations"]
+    assert body["citations"] == ["Housing Act 2004, Schedule 10, para. 4A(5)"]
+    assert [source["chunk_id"] for source in body["sources"]] == [chunk["chunk_id"]]
+    assert {link["claim"] for link in body["claim_evidence"]} == {
+        body["short_answer"], body["applicable_law"], body["how_it_applies"],
+    }
+    for link in body["claim_evidence"]:
+        assert link["chunk_id"] == chunk["chunk_id"]
+        assert link["quote"] == "other than damage caused by fair wear and tear."
+        assert link["quote"] in chunk["text"]
 
 
 def test_low_confidence_rewrites_then_abstains(client, provider):

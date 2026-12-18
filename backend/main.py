@@ -14,10 +14,11 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import agent as agent_mod
+import deposit_evidence
 import guard
 import llm
 import tools
-from generate import generate_answer
+from generate import generate_answer, select_answer_evidence
 from provenance import law_as_of
 from query_understanding import understand
 from repeals import prompt_note, repealed_in, user_note
@@ -231,6 +232,20 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
 
     facts = req.facts.model_dump(exclude_none=True) if req.facts else None
     where = req.filters.as_where() if req.filters else None
+    if deposit_evidence.is_wear_and_tear_question(req.question):
+        with trace.stage("retrieval"):
+            answer = deposit_evidence.deposit_deduction_answer(get_corpus(), where)
+        if answer is None:
+            trace.outcome.update(abstained=True, gate="confidence")
+            yield "answer", _abstain("I couldn't verify whether the deposit can be kept for wear and tear.",
+                                     "The relevant deposit provision was unavailable in the selected sources.")
+            return
+        trace.outcome.update(abstained=False, unsupported_citations=0, citations=1)
+        yield "sources", QueryResponse(abstained=False, short_answer="", applicable_law="",
+                                       how_it_applies="", uncertainties="", sources=answer.sources)
+        yield "answer", answer
+        return
+
     steps: list[AgentStep] = []
     extra_repealed: list[dict] = []
     exact_hits = 0
@@ -272,6 +287,7 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
         yield "answer", resp
         return
 
+    hits = select_answer_evidence(req.question, hits)
     yield "sources", QueryResponse(
         abstained=False, short_answer="", applicable_law="", how_it_applies="",
         uncertainties="", sources=_sources(hits), agent_steps=steps,
