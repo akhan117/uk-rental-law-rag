@@ -926,3 +926,18 @@ running image. Roll back with `kubectl rollout undo deployment/raglaw` and
 verify the restored image and `/ready`. No local cluster was available on the
 test machine, so rollout and rollback were not run there. The Deployment and
 Service passed strict Kubernetes 1.33 schema validation.
+
+## Local tooling for the blocked Release 2 stages
+
+Installed on the development laptop (Windows 11 Home), all free, set up but not yet used for measurements:
+
+| Tool | Version | Start / stop |
+|---|---|---|
+| WSL2 Ubuntu | 26.04 (GPU visible via `nvidia-smi`) | `wsl -d Ubuntu`; stop with `wsl --terminate Ubuntu` |
+| vLLM in WSL | venv at `/opt/vllm` | `source /opt/vllm/bin/activate; vllm serve Qwen/Qwen3-4B-AWQ --max-model-len 4096 --gpu-memory-utilization 0.85 --default-chat-template-kwargs '{"enable_thinking": false}'`; stop with `pkill -f "vllm serve"`. Point RagLaw at it with `LLM_PROVIDER=openai LLM_BASE_URL=http://127.0.0.1:8000/v1 LLM_MODEL=Qwen/Qwen3-4B-AWQ LLM_API_KEY=none`. Stop Ollama's model first: 8 GB VRAM holds only one. |
+| Docker Desktop | 4.103.0 (engine 29.10) | start from the Start menu; quit from its tray icon |
+| kind, kubectl | via winget | `kind create cluster --name raglaw`; `kind delete cluster --name raglaw` |
+| PostgreSQL | 17.12, Windows service `postgresql-x64-17`, port 5432 | `Start-Service` / `Stop-Service postgresql-x64-17` |
+| pgvector | 0.8.1, built from source with VS Build Tools | database `raglaw` already has `CREATE EXTENSION vector` |
+
+The PostgreSQL superuser is `postgres` with a local-only password chosen at install time. Put it in `RAG_PGVECTOR_DSN` in your own shell, never in the repo.
