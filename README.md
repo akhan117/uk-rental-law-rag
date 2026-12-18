@@ -862,7 +862,7 @@ Compare with `python eval/run_eval.py --retrieval-only --check eval/thresholds.j
 cleared and once with PostgreSQL configured, using the same snapshot both times.
 Compare recall and latency in the two JSON files. Both passed at 20/24 recall on the same snapshot. The scored Chroma p50/p95
 was 54/143ms. pgvector on the local PGlite PostgreSQL engine over a socket was
-131/319ms. Native PostgreSQL server performance was not measured. The first
+131/319ms. Native PostgreSQL is measured in the section below. The first
 database import wrote 357 chunks and an identical rerun wrote zero.
 
 ## Release 2 Stage 2: local tracking, registry and monitoring
@@ -891,9 +891,8 @@ every five seconds. The three panels show p50/p95, request errors and tokens.
 
 ## Release 2 Stage 3: GPU serving and fine-tuning
 
-vLLM was blocked on this Windows machine. WSL had no installed distribution,
-and no Docker CLI or service was available. There is no vLLM serving or
-GPU-memory comparison to report. With a working local Linux GPU runtime and
+vLLM was blocked on this Windows machine until WSL Ubuntu was installed. The
+measured comparison is in the section below. With a working local Linux GPU runtime and
 the same compatible model weights, use `LLM_PROVIDER=openai` with the server's
 local `/v1` URL and served model ID. Compare repeated runs of
 `python eval/benchmark.py --n 30 --concurrency N --out RESULTS.json` against
@@ -923,8 +922,7 @@ and forward the service with `kubectl port-forward service/raglaw 7860:7860`.
 Load a second locally tagged app image and roll it out with `kubectl set image
 deployment/raglaw raglaw=uk-rental-law-rag:next`; verify readiness and check the
 running image. Roll back with `kubectl rollout undo deployment/raglaw` and
-verify the restored image and `/ready`. No local cluster was available on the
-test machine, so rollout and rollback were not run there. The Deployment and
+verify the restored image and `/ready`. A local kind cluster was later used; see the section below. The Deployment and
 Service passed strict Kubernetes 1.33 schema validation.
 
 ## Local tooling for the blocked Release 2 stages
@@ -941,3 +939,77 @@ Installed on the development laptop (Windows 11 Home), all free, set up but not 
 | pgvector | 0.8.1, built from source with VS Build Tools | database `raglaw` already has `CREATE EXTENSION vector` |
 
 The PostgreSQL superuser is `postgres` with a local-only password chosen at install time. Put it in `RAG_PGVECTOR_DSN` in your own shell, never in the repo.
+
+## Release 2: measurements on local PostgreSQL, vLLM, kind and Grafana
+
+All numbers below come from one laptop (RTX 3070 8 GB, 16 GB RAM, Windows 11)
+and were measured on 2026-12-18. Raw files are in `eval/results/release2-local/`.
+The GPU hit its thermal limit (about 90 C) in most runs, so absolute times are
+pessimistic and vary run to run. Treat comparisons between rows as indicative.
+
+**AC25: native PostgreSQL 17.12 with pgvector 0.8.1 vs Chroma.** Same snapshot,
+same command (`run_eval.py --retrieval-only --check ...`), run once per backend.
+Both passed the unchanged retrieval gate.
+
+| Backend | Recall@6 | Out-of-scope stopped | p50 / p95 |
+|---|---|---|---|
+| Chroma | 20/24 | 14/14 | 61 / 114 ms |
+| PostgreSQL + pgvector | 20/24 | 14/14 | 215 / 382 ms |
+
+The first import wrote 357 chunks and an identical rerun wrote 0. pgvector is
+about 3.5x slower here, because every query is a database round trip. Set
+`RAG_PGVECTOR_DSN` in your shell (never in the repo) to use it.
+
+**AC29: vLLM vs Ollama, same app, same questions** (`benchmark.py`, answer cache
+off, one model on the GPU at a time). Ollama `qwen3:4b` (Q4, 3.2 GB VRAM);
+vLLM `Qwen/Qwen3-4B-AWQ` in WSL (max length 4096, 5.8-5.9 GB VRAM including cache).
+c is concurrent requests; n is questions (30 at c=1, else 16).
+
+| Engine | c | p50 s | p95 s | answers/min | peak VRAM |
+|---|---|---|---|---|---|
+| Ollama | 1 | 9.66 | 18.72 | 5.4 | 3200 MiB |
+| Ollama | 2 | 25.71 | 31.70 | 4.6 | 3200 MiB |
+| Ollama | 4 | 51.07 | 60.13 | 4.7 | 3200 MiB |
+| Ollama | 8 | 102.59 | 130.25 | 4.2 | 3200 MiB |
+| vLLM | 1 | 14.55 | 26.70 | 4.1 | 5837 MiB |
+| vLLM | 2 | 11.92 | 23.95 | 8.9 | 5828 MiB |
+| vLLM | 4 | 14.25 | 24.55 | 13.8 | 5904 MiB |
+| vLLM | 8 | 16.81 | 29.98 | 21.3 | 5904 MiB |
+
+Ollama served requests one at a time, so latency grew with load and throughput
+stayed flat. vLLM batched them: about 5x the throughput at c=8 with latency
+roughly flat. A single request was slower on vLLM in this run (14.6 vs 9.7 s p50),
+but that run started at 59 C and was throttled in 198 of 209 GPU samples, so do
+not read it as a clean per-request result. The two engines also abstained
+differently (vLLM 12/30 vs Ollama 5/30 at c=1), so the AWQ model is not
+behaviourally identical and answer quality was not compared. No errors or rate limits occurred.
+To re-run: start vLLM as in "Local tooling", then
+`python eval/benchmark.py --url http://127.0.0.1:PORT --n 16 --concurrency N`.
+
+**AC16 re-measure (Ollama, c=1, n=30, after cooling):** p50 9.66 s, p95 18.72 s.
+The typical-answer target (about 10 s) was met in this run; the p95 target
+(under 15 s) was not, with the GPU throttled in 132 of 157 samples. AC16 stays
+partly unmet.
+
+**AC32: local Kubernetes (kind v0.33, kubectl v1.36).** The image built from the
+`Dockerfile` (2.79 GB) was loaded as `:local` and `:next`; `kubernetes/raglaw.yaml`
+deployed and rolled out. `kubectl set image ... :next` rolled forward and
+`kubectl rollout undo` returned to `:local`, with `/ready` returning 200 in the
+restored pod. An in-cluster probe hit the Service once a second across a rolling
+update and a rollback: 147 of 149 probes returned 200 and 2 failed (one during
+each change). So the update is rolling but not strictly zero-downtime. The
+cluster was deleted afterwards (`kind delete cluster --name raglaw`). The
+`:next` image is the same build as `:local` with a different label, so the
+update proves the mechanism, not a code change. The model server was not
+reachable from the pods, so only readiness and health were exercised.
+
+**AC27: live Grafana 12.1 and Prometheus 3.5.** `docker compose -f
+monitoring/compose.yml up` with the app on `0.0.0.0:7860`. Prometheus showed the
+target `host.docker.internal:7860` as up. After a short load run, Grafana's
+datasource returned p95 latency 20.5 s over 5 minutes and 13,000 tokens in and
+3,551 out. The dashboard screenshot is `docs/proof/grafana-live.png`. The errors
+panel shows "No data" because no request failed. The default Grafana login
+(admin/admin) is for this local container only.
+
+**Not done:** AC30 (LoRA): reviewed failures did not point at the model, so it
+was not attempted. AC33 (cloud) is deferred.
