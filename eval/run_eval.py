@@ -115,7 +115,9 @@ def _all_text(answer: dict) -> str:
     join over .values() raises - and would do so only on the paths that read the
     whole answer, which are the adversarial and stale-law probes."""
     parts = []
-    for v in answer.values():
+    for key, v in answer.items():
+        if key == "claim_evidence":
+            continue
         parts.extend(v if isinstance(v, list) else [str(v)])
     return " ".join(parts)
 

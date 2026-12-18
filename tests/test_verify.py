@@ -105,3 +105,22 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def test_neutral_citation_requires_a_retrieved_case_record():
+    from verify import unsupported_citations
+
+    source = {"source_type": "case", "citation": "[2013] EWCA Civ 1600",
+              "text": "Citing a separate judgment, [2016] UKSC 40."}
+    assert unsupported_citations(["See (2013) ewca Civ 1600."], [source]) == []
+    assert unsupported_citations(["[2016] UKSC 40 and [2013] EWCA Civ 1606"], [source]) == [
+        "[2013] EWCA CIV 1606", "[2016] UKSC 40",
+    ]
+
+
+def test_repeal_matching_respects_explicit_act_and_no_fault_wording():
+    from conftest import MANIFEST
+    from repeals import repealed_in
+
+    assert repealed_in("Can I be served with a no-fault eviction?", MANIFEST) == MANIFEST
+    assert repealed_in("What does section 21 of the Housing Act 2004 say?", MANIFEST) == []

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import llm
+from schemas import ClaimEvidence
 
 SYSTEM_PROMPT = """You are a legal information assistant for England residential landlord-tenant law. \
 You are NOT a solicitor and this is NOT legal advice.
@@ -77,6 +78,11 @@ def build_user_prompt(question: str, facts: dict | None, hits: list[dict],
         "in uncertainties rather than citing something outside this list or relying on "
         "outside knowledge."
     )
+    parts.append(
+        "In claim_evidence, copy each material legal claim verbatim from your answer, "
+        "give its source citation verbatim, and copy a short exact quote that supports it. "
+        "Repeat a claim if it needs more than one source. Use an empty list if no claim can be supported."
+    )
     return "\n\n".join(parts)
 
 
@@ -126,6 +132,19 @@ def answer_schema(allowed_citations: list[str]) -> dict:
     if allowed:
         props["citations"] = {"type": "array", "items": {"type": "string", "enum": allowed}}
         required.append("citations")
+        props["claim_evidence"] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "claim": {"type": "string"},
+                    "citation": {"type": "string", "enum": allowed},
+                    "quote": {"type": "string"},
+                },
+                "required": ["claim", "citation", "quote"],
+            },
+        }
+        required.append("claim_evidence")
     return {"type": "object", "properties": props, "required": required}
 
 # Constrain decoding to the exact answer shape. Plain {"format": "json"} only
@@ -180,7 +199,32 @@ def generate_answer(question: str, facts: dict | None, hits: list[dict],
                              "required answer format. The retrieved sources are still shown below.",
             "citations": [],
         }
-    return {**{f: result.get(f, "") for f in ANSWER_FIELDS}, "citations": cited}
+    answer = {f: result.get(f, "") for f in ANSWER_FIELDS}
+    return {**answer, "citations": cited,
+            "claim_evidence": verify_claim_evidence(parsed.get("claim_evidence"), answer, hits)}
+
+
+def verify_claim_evidence(raw, answer: dict, hits: list[dict]) -> list[ClaimEvidence]:
+    """Pin claims and verbatim excerpts to the retrieved evidence for review."""
+    if not isinstance(raw, list):
+        return []
+    fields = [" ".join(answer.get(field, "").split()) for field in ANSWER_FIELDS]
+    verified = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        claim = " ".join(_as_text(entry.get("claim")).split())
+        quote = " ".join(_as_text(entry.get("quote")).split())
+        if not claim or not any(claim in field for field in fields) or len(quote.split()) < 4:
+            continue
+        for hit in hits:
+            citation = hit.get("citation") or hit.get("case_name")
+            if citation == entry.get("citation") and quote in " ".join(_trim_excerpt(hit["text"]).split()):
+                link = ClaimEvidence(claim=claim, chunk_id=hit["chunk_id"], quote=quote)
+                if link not in verified:
+                    verified.append(link)
+                break
+    return verified
 
 
 def _as_text(value) -> str:

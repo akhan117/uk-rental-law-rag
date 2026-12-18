@@ -75,15 +75,17 @@ def answer_question(question: str, mode: str = "rag") -> str:
             answer = payload
     if answer is None:
         return "No answer was produced."
+    provenance = f"{answer.legal_notice} Law as of {answer.law_as_of or 'unknown date'}."
     if answer.abstained:
-        return f"Not answered from the corpus: {answer.short_answer}\n{answer.scope_note or ''}"
+        return "\n\n".join(filter(None, [answer.short_answer, answer.scope_note,
+                                         answer.uncertainties, provenance]))
     parts = [f"Short answer: {answer.short_answer}",
              f"Applicable law: {answer.applicable_law}",
              f"How it applies: {answer.how_it_applies}"]
     if answer.uncertainties:
         parts.append(f"Uncertainties: {answer.uncertainties}")
     parts.append("Sources: " + "; ".join(f"{s.citation} <{s.url}>" for s in answer.sources))
-    return "\n\n".join(parts)
+    return "\n\n".join([*parts, provenance])
 
 
 if __name__ == "__main__":

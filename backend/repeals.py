@@ -29,13 +29,10 @@ import os
 import re
 from pathlib import Path
 
+from verify import _cited_refs
+
 MANIFEST_PATH = (Path(os.environ.get("RAG_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
                  / "processed" / "repealed.json")
-
-# "section 21", "s.21", "s 21A", "Ground 3" - the forms a user actually types.
-_SECTION_RE = re.compile(r"\b(?:s\.?|sections?)\s*(\d+[A-Z]*)\b", re.IGNORECASE)
-_GROUND_RE = re.compile(r"\bground\s*(\d+[A-Z]*)\b", re.IGNORECASE)
-
 
 def load_manifest(path: Path = MANIFEST_PATH) -> list[dict]:
     if not path.exists():
@@ -49,23 +46,14 @@ def load_manifest(path: Path = MANIFEST_PATH) -> list[dict]:
 _MANIFEST = load_manifest()
 
 
-def _refs(text: str) -> set[str]:
-    refs = {f"s{m.group(1).upper()}" for m in _SECTION_RE.finditer(text)}
-    refs |= {f"ground{m.group(1).upper()}" for m in _GROUND_RE.finditer(text)}
-    return refs
-
-
 def repealed_in(question: str, manifest: list[dict] | None = None) -> list[dict]:
-    """Entries from the manifest that the question refers to.
-
-    Matching is on the bare provision number, deliberately. A user asking about
-    "section 21" rarely names the Act, and the cost of being slightly broad is a
-    caveat the answer did not strictly need - against the cost of being narrow,
-    which is stating repealed law as current.
-    """
+    """Match unqualified references or references to the specific repealed Act."""
     entries = _MANIFEST if manifest is None else manifest
-    asked = _refs(question)
-    return [e for e in entries if e["ref"] in asked]
+    qualified = [(e, e["citation"].split(",", 1)[0].lower()) for e in entries]
+    asked = _cited_refs(question, known_acts={act for _, act in qualified})
+    if re.search(r"\b(?:no[- ]fault\s+evictions?|section\s+twenty[- ]one)\b", question, re.IGNORECASE):
+        asked.add("housing act 1988|s21")
+    return [e for e, act in qualified if e["ref"] in asked or f"{act}|{e['ref']}" in asked]
 
 
 def prompt_note(entries: list[dict]) -> str:
@@ -88,7 +76,7 @@ def user_note(entries: list[dict]) -> str:
     """Plain-language note shown in the answer, independent of what the model says."""
     which = "; ".join(f"{e['citation']} ({e['heading']})" for e in entries)
     return (
-        f"Note: {which} is no longer in force in the current text of the legislation. "
+        f"Note: {which} is no longer in force in this legislation snapshot. "
         "This corpus was built from the current revised text, in which the provision's "
         "wording has been removed."
     )

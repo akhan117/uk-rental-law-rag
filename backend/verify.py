@@ -30,6 +30,21 @@ ACT_PATTERN = re.compile(r"\b((?:[A-Z][\w'()]*\s+(?:of\s+|and\s+|for\s+)?){1,6}A
 # enough to span "section 215 of the Housing Act 1988", short enough that an Act
 # named in an unrelated earlier sentence doesn't get attached.
 ACT_LOOKBACK_CHARS = 60
+# The neutral-citation forms used by the existing UK case corpus. Court
+# divisions are significant, but spacing and capitalization are immaterial.
+CASE_PATTERN = re.compile(
+    r"(?<!\w)(?:\[|\()?\b(\d{4})\b(?:\]|\))?\s+"
+    r"(UKSC|UKHL|UKPC|EWCA\s+(?:CIV|CRIM)|EWHC)\s+(\d+)"
+    r"(?:\s*\(([A-Z]{2,7})\))?", re.IGNORECASE,
+)
+
+
+def _case_refs(text: str) -> set[str]:
+    refs = set()
+    for year, court, number, division in CASE_PATTERN.findall(text):
+        suffix = f" ({division.upper()})" if division else ""
+        refs.add(f"[{year}] {' '.join(court.upper().split())} {number}{suffix}")
+    return refs
 
 
 # The Act regex has to start at a capital, so a capitalised word running into the
@@ -167,7 +182,14 @@ def unsupported_citations(answer_fields: list[str], hits: list[dict]) -> list[st
         if "|" not in ref and ref in supported_bare:
             continue
         unsupported.append(ref)
-    return sorted(unsupported)
+    # A textual cross-reference inside a judgment is not itself a retrieved
+    # judgment. Accept only neutral citations on retrieved case records.
+    cases = set()
+    for hit in hits:
+        if hit.get("source_type") == "case":
+            cases.update(_case_refs(hit.get("citation") or ""))
+    mentioned_cases = set().union(*(_case_refs(field) for field in answer_fields))
+    return sorted(set(unsupported) | (mentioned_cases - cases))
 
 
 def format_warning(unsupported: list[str]) -> str:
@@ -179,6 +201,8 @@ def format_warning(unsupported: list[str]) -> str:
 
 
 def _pretty(ref: str) -> str:
+    if ref.startswith("["):
+        return ref
     act, _, bare = ref.rpartition("|")
     label = (bare.replace("ground", "Ground ") if bare.startswith("ground")
              else bare.replace("s", "s.", 1))

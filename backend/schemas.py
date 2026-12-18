@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from provenance import LEGAL_NOTICE, law_as_of
 
 
 class Facts(BaseModel):
@@ -71,7 +74,16 @@ class Source(BaseModel):
     text: str
 
 
+class ClaimEvidence(BaseModel):
+    claim: str
+    chunk_id: str
+    quote: str
+
+
 class QueryResponse(BaseModel):
+    law_as_of: date | None = Field(default_factory=law_as_of)
+    legal_notice: str = LEGAL_NOTICE
+    claim_evidence: list[ClaimEvidence] = Field(default_factory=list)
     abstained: bool
     short_answer: str
     applicable_law: str

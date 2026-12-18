@@ -59,3 +59,17 @@ def test_generation_records_usage(provider):
     trace = Trace()
     generate.generate_answer("q?", None, _hits(), trace=trace)
     assert (trace.tokens_in, trace.tokens_out) == (900, 120)
+
+
+def test_claim_evidence_must_match_the_answer_and_the_named_source():
+    from generate import verify_claim_evidence
+
+    answer = {"short_answer": "The landlord must keep the roof in repair."}
+    claim = answer["short_answer"]
+    source = {"chunk_id": "11", "citation": "Act s.11",
+              "text": "Keep in repair the structure and exterior, including the roof."}
+    link = {"claim": claim, "citation": source["citation"], "quote": "Keep in repair the structure and exterior"}
+    links = verify_claim_evidence([link, dict(link, quote="Repair within thirty days."),
+                                   dict(link, claim="An unrelated claim."),
+                                   dict(link, citation="Act s.12")], answer, [source])
+    assert [item.chunk_id for item in links] == ["11"]

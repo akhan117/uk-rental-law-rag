@@ -18,6 +18,7 @@ import guard
 import llm
 import tools
 from generate import generate_answer
+from provenance import law_as_of
 from query_understanding import understand
 from repeals import prompt_note, repealed_in, user_note
 from schemas import AgentStep, QueryRequest, QueryResponse, ResponseMeta, Source
@@ -260,11 +261,14 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
     # An exact lookup is the agent naming a provision outright; similarity
     # distance is meaningless for it, so it satisfies the gate on its own.
     conf_reason = None if exact_hits else retrieval_confidence_check(hits)
-    if conf_reason:
+    if not hits or conf_reason:
         trace.outcome.update(abstained=True, gate="confidence")
         resp = _abstain("The corpus doesn't contain sufficiently relevant material to answer "
                         "this reliably.", conf_reason, _sources(hits[:3]))
         resp.agent_steps = steps
+        repeal_index = {entry["chunk_id"]: entry for entry in [*repealed_in(req.question), *extra_repealed]}
+        if repeal_index:
+            resp.uncertainties = user_note(list(repeal_index.values()))
         yield "answer", resp
         return
 
@@ -277,6 +281,9 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
                                      extra_repealed)
 
     uncertainties = generated.get("uncertainties", "")
+    fields = [generated.get(field, "") for field in ("short_answer", "applicable_law", "how_it_applies")]
+    cited_repeals = repealed_in(" ".join(fields))
+    repealed = list({e["chunk_id"]: e for e in [*repealed, *cited_repeals]}.values())
     if repealed:
         # Stated independently of the model: this is the one fact we know for
         # certain and the model is least reliable about, so it must not depend on
@@ -285,13 +292,22 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
         uncertainties = f"{note}\n\n{uncertainties}".strip() if uncertainties else note
     with trace.stage("verify"):
         unsupported = unsupported_citations(
-            [generated.get("applicable_law", ""), generated.get("short_answer", ""),
-             generated.get("how_it_applies", "")],
-            hits,
+            [*fields, generated.get("uncertainties", "")], hits,
         )
-    if unsupported:
-        warning = format_warning(unsupported)
-        uncertainties = f"{uncertainties}\n\n{warning}".strip() if uncertainties else warning
+    incomplete = any(not field.strip() for field in fields)
+    if unsupported or incomplete:
+        note = ("The draft used an unverified citation." if unsupported
+                else "The retrieved material did not support a complete answer.")
+        resp = _abstain("I couldn?t verify an answer from the retrieved sources.", note, _sources(hits))
+        notes = [user_note(repealed)] if repealed else []
+        if unsupported:
+            notes.append(format_warning(unsupported))
+        resp.uncertainties = "\n\n".join(notes)
+        resp.unsupported_citations = unsupported
+        resp.agent_steps = steps
+        trace.outcome.update(abstained=True, gate="answer_verification", unsupported_citations=len(unsupported))
+        yield "answer", resp
+        return
 
     trace.outcome.update(abstained=False, unsupported_citations=len(unsupported),
                          citations=len(generated.get("citations", [])),
@@ -306,6 +322,7 @@ def run_query(req: QueryRequest, trace: Trace | None = None) -> Iterator[tuple[s
         citations=generated.get("citations", []),
         unsupported_citations=unsupported,
         sources=_sources(hits),
+        claim_evidence=generated.get("claim_evidence", []),
         agent_steps=steps,
     )
 
@@ -414,6 +431,7 @@ def health() -> dict:
         **llm.get_config().public(),
         **RUNTIME,
         "corpus": corpus,
+        "law_as_of": law_as_of(),
         "modes": ["rag", "agent"],
         "version": os.environ.get("APP_VERSION", "dev"),
     }

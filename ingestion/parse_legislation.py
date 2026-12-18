@@ -303,14 +303,13 @@ def main() -> None:
     raw_dir = Path(__file__).resolve().parent.parent / "data" / "raw" / "legislation"
     out_path = Path(__file__).resolve().parent.parent / "data" / "processed" / "legislation_chunks.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    retrieval_date = datetime.date.today().isoformat()
-
     all_chunks: list[Chunk] = []
     for act in ACTS:
         xml_path = raw_dir / f"{act['slug']}.xml"
         if not xml_path.exists():
             print(f"[skip] missing {xml_path}")
             continue
+        retrieval_date = datetime.datetime.fromtimestamp(xml_path.stat().st_mtime, datetime.timezone.utc).date().isoformat()
         chunks = parse_act(act, xml_path, retrieval_date)
         print(f"{act['slug']}: {len(chunks)} chunks")
         all_chunks.extend(chunks)

@@ -50,6 +50,7 @@ def test_rag_answer_with_meta(client, provider):
 def test_unsupported_citation_is_flagged(client, provider):
     provider(json_reply(dict(ANSWER, applicable_law="Housing Act 1988, s.999 applies.")))
     body = client().post("/query", json={"question": "rent increase notice?"}).json()
+    assert body["abstained"] and not body["applicable_law"]
     assert body["unsupported_citations"] == ["housing act 1988|s999"]
     assert "Automated check" in body["uncertainties"]
 
@@ -151,3 +152,20 @@ def test_health_and_metrics(client, provider):
     assert 'rag_llm_tokens_total{direction="in"} 900' in prom
     summary = c.get("/metrics/summary").json()
     assert summary["all"]["answered"] == 1 and summary["all"]["tokens_in_avg"] == 900
+
+
+def test_abstention_still_shows_snapshot_and_repeal(client, monkeypatch, provider):
+    monkeypatch.setattr(main, "repealed_in", lambda text: [MANIFEST[0]])
+    provider(json_reply({"legal_question": "section 21", "search_queries": ["section 21"]}))
+    body = client(distance=0.6).post("/query", json={"question": "What is a section 21 notice?"}).json()
+    assert body["abstained"]
+    assert "Housing Act 1988, s.21" in body["uncertainties"]
+    assert body["law_as_of"] and body["legal_notice"] == "Legal information, not legal advice."
+
+
+def test_model_failure_does_not_echo_provider_body(client, provider):
+    import httpx
+    provider(httpx.Response(403, text="private fixture key"))
+    response = client().post("/query", json={"question": "rent increase notice?"})
+    assert response.status_code == 502
+    assert "private fixture key" not in response.text

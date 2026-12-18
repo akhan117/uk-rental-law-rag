@@ -232,7 +232,7 @@ def _post(url: str, payload: dict, headers: dict | None = None) -> httpx.Respons
             resp = _http().post(url, json=payload, headers=headers or {})
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             if attempt >= cfg.max_retries:
-                raise LLMError(f"LLM request failed: {exc}") from exc
+                raise LLMError(f"LLM request failed ({type(exc).__name__})") from None
             _sleep(_retry_wait(None, attempt))
             continue
         if resp.status_code in RETRYABLE and attempt < cfg.max_retries:
@@ -444,7 +444,7 @@ def _usage(data: dict) -> Usage:
 
 def _raise_for(resp: httpx.Response) -> None:
     if resp.status_code >= 400:
-        raise LLMError(f"LLM provider returned HTTP {resp.status_code}: {resp.text[:300]}")
+        raise LLMError(f"LLM provider returned HTTP {resp.status_code}")
 
 
 def _openai_json(cfg: LLMConfig, system: str, user: str, schema: dict, name: str,
