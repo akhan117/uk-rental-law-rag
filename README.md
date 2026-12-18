@@ -817,3 +817,25 @@ generation, not to extend the wait.
   the forms themselves, which sit in Schedules this pipeline doesn't read (Finding 7).
 - **Not legal advice**, and no regulated-activity compliance layer — this is a demo of grounding
   mechanics, not a production legal product.
+
+## Release 2 Stage 1: optional PostgreSQL retrieval
+
+Provision a local PostgreSQL database with pgvector available. Install
+`requirements-pgvector.txt`, set `RAG_PGVECTOR_DSN` in the process environment,
+then run `python ingestion/refresh_pgvector.py`. Start the app with the same
+setting. Clear it to select Chroma. The SQL migration runs during import.
+It records the known effective date, if supplied, separately from the retrieval
+and import dates. It retains version history after chunks change or disappear.
+
+Schedule the importer in Windows Task Scheduler or cron using the same working
+directory, environment and reviewed `RAG_DATA_DIR` each time. Import a complete
+snapshot, not a partial update. The importer hashes records, embeds changes only,
+and applies changes in one transaction. Restart the app after a snapshot change
+so its lexical index and repeal metadata reload from the same processed files.
+
+Compare with `python eval/run_eval.py --retrieval-only --check eval/thresholds.json
+--baseline eval/baseline_retrieval.json --out RESULTS.json` once with the setting
+cleared and once with PostgreSQL configured, using the same snapshot both times.
+Compare recall and latency in the two JSON files. Chroma passed the existing
+retrieval gate at 20/24. PostgreSQL runtime comparison awaits a local pgvector
+server. The import planner test covers initial, unchanged, updated and removed records.

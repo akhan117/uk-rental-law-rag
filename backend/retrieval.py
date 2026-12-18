@@ -65,9 +65,14 @@ def expand_query(question: str) -> str:
 class Retriever:
     def __init__(self) -> None:
         self.model = SentenceTransformer(EMBED_MODEL)
-        client = chromadb.PersistentClient(path=str(DATA_DIR / "chroma"),
-                                           settings=Settings(anonymized_telemetry=False))
-        self.collection = client.get_collection(COLLECTION_NAME)
+        dsn = os.environ.get("RAG_PGVECTOR_DSN", "").strip()
+        if dsn:
+            from pgvector_store import PgVectorCollection
+            self.collection = PgVectorCollection(dsn)
+        else:
+            client = chromadb.PersistentClient(path=str(DATA_DIR / "chroma"),
+                                               settings=Settings(anonymized_telemetry=False))
+            self.collection = client.get_collection(COLLECTION_NAME)
 
         # Same exclusion the Chroma index applies, so the lexical and dense
         # halves search exactly the same set of chunks.
