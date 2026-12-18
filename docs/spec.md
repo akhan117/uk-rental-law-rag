@@ -51,3 +51,46 @@ Narrow corpus. Case law not bundled for licensing reasons. Local mode is slow wi
 ## Open questions for the user
 1. Decided: AC9-AC12 are required for this release.
 2. Decided: a new case-law source is out of scope for now (licence check first, later release).
+
+---
+
+# Release 2 (approved by user: Stages 0-4; Stage 5 deferred): skills portfolio on RagLaw
+
+## Purpose
+Use RagLaw as the working example for eight skills gaps: cloud, fine-tuning, production vector DB, MLOps, orchestration frameworks, GPU serving, data engineering/SQL, Kubernetes. Each must produce checkable proof. Release 1 criteria (AC1-AC20) stay in force and are not weakened. Release 1 open items (AC12, AC16) are fixed first.
+
+## Order and acceptance criteria
+Stage 0 (first, blocks the rest)
+- AC21. AC12 and AC16 from Release 1 are met on a measured run, and the Groq 403 is diagnosed.
+
+Stage 1: SQL, vector DB, data pipeline (gaps 3, 7)
+- AC22. PostgreSQL + pgvector is an optional retrieval backend beside Chroma, switched by one setting; default stays Chroma.
+- AC23. SQL migrations track source versions, refresh dates and effective dates.
+- AC24. A scheduled refresh job re-imports only changed records and is safe to rerun (idempotent), proven by a test.
+- AC25. Chroma vs pgvector are compared on the same retrieval eval: recall and latency are recorded, and the retrieval gate does not regress on either backend.
+
+Stage 2: MLOps and monitoring (gap 4)
+- AC26. MLflow records each eval run: model, prompt, corpus version, quality, speed, cost.
+- AC27. A Grafana dashboard built from existing Prometheus metrics shows latency, errors and token use.
+- AC28. Models are versioned in a registry with a documented rollback.
+
+Stage 3: GPU serving and fine-tuning (gaps 2, 6)
+- AC29. vLLM serves the model on the user's RTX 3070 and is load-tested at several concurrency levels; latency, throughput and GPU memory are recorded against Ollama.
+- AC30. LoRA/PEFT fine-tune on approved, non-private examples, evaluated on a held-out set against the untuned model. Only attempted if reviewed failures still point at the model after retrieval and evidence checks improve. Result is reported honestly even if no gain.
+
+Stage 4: orchestration and Kubernetes (gaps 5, 8)
+- AC31. The agent flow is prototyped in LangGraph and compared with the current agent on tool calls, quality and latency. The current agent stays the default.
+- AC32. The service runs on a local Kubernetes cluster with manifests, health checks, a rolling update and a rollback, all demonstrated.
+
+Stage 5: cloud (gap 1)
+- AC33. DEFERRED by user. One cloud staging deploy defined as code. Not started: needs approval, an account and a spend cap.
+
+## Rules
+- Every stage keeps lint, tests and eval gates green. No gate is relaxed.
+- Each stage ends with a short README section: what it is, how to run it, measured results.
+- Claims on the CV or portfolio only for stages that actually pass.
+- No remote pushes, cloud spend or data uploads without approval.
+
+## Open questions for the user
+1. Decided: cloud and any paid service wait. Free, local tools only (Ollama, Postgres, MLflow, Grafana, vLLM, local Kubernetes, free-tier hosted LLM keys).
+2. Decided: build Stages 0-4 now.
