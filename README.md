@@ -827,8 +827,9 @@ setting. Clear it to select Chroma. The SQL migration runs during import.
 It records the known effective date, if supplied, separately from the retrieval
 and import dates. It retains version history after chunks change or disappear.
 
-Schedule the importer in Windows Task Scheduler or cron using the same working
-directory, environment and reviewed `RAG_DATA_DIR` each time. Import a complete
+Run it with `--interval-seconds 3600` for an hourly import while the process is
+running. For persistent scheduling, run the one-shot command from Windows Task
+Scheduler or cron using the same working directory and reviewed `RAG_DATA_DIR`. Import a complete
 snapshot, not a partial update. The importer hashes records, embeds changes only,
 and applies changes in one transaction. Restart the app after a snapshot change
 so its lexical index and repeal metadata reload from the same processed files.
@@ -836,6 +837,7 @@ so its lexical index and repeal metadata reload from the same processed files.
 Compare with `python eval/run_eval.py --retrieval-only --check eval/thresholds.json
 --baseline eval/baseline_retrieval.json --out RESULTS.json` once with the setting
 cleared and once with PostgreSQL configured, using the same snapshot both times.
-Compare recall and latency in the two JSON files. Chroma passed the existing
-retrieval gate at 20/24. PostgreSQL runtime comparison awaits a local pgvector
-server. The import planner test covers initial, unchanged, updated and removed records.
+Compare recall and latency in the two JSON files. Both passed at 20/24 recall on the same snapshot. The scored Chroma p50/p95
+was 54/143ms. pgvector on the local PGlite PostgreSQL engine over a socket was
+131/319ms. Native PostgreSQL server performance was not measured. The first
+database import wrote 357 chunks and an identical rerun wrote zero.

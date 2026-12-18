@@ -1,9 +1,11 @@
 """Import a reviewed processed snapshot into pgvector. Safe to schedule repeatedly."""
+import argparse
 import hashlib
 import json
 import os
+import time
 
-from build_index import EMBED_MODEL, SentenceTransformer, load_chunks
+from build_index import DATA_DIR, EMBED_MODEL, SentenceTransformer, load_chunks
 from chunk_quality import has_operative_text
 from pgvector_store import connect, migrate, vector_literal
 
@@ -55,14 +57,36 @@ def refresh(conn, snapshot):
     return len(changed), len(removed)
 
 
-def main():
+def refresh_snapshot():
+    if not (DATA_DIR / "processed" / "legislation_chunks.jsonl").is_file():
+        raise ValueError("The legislation snapshot is missing.")
     snapshot = [chunk for chunk in load_chunks() if has_operative_text(chunk["text"])]
     ids = {chunk["chunk_id"] for chunk in snapshot}
     if not snapshot or len(ids) != len(snapshot):
-        raise SystemExit("Refresh requires a non-empty processed snapshot with unique chunk IDs.")
+        raise ValueError("Refresh requires a non-empty processed snapshot with unique chunk IDs.")
     with connect(os.environ["RAG_PGVECTOR_DSN"]) as conn:
         updated, removed = refresh(conn, snapshot)
-    print(f"{len(snapshot)} active chunks, {updated} imported or changed, {removed} removed")
+    print(f"{len(snapshot)} active chunks, {updated} imported or changed, {removed} removed", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--interval-seconds", type=int, default=0,
+                        help="Repeat the import after this interval. Zero runs once.")
+    args = parser.parse_args()
+    if args.interval_seconds < 0:
+        parser.error("--interval-seconds cannot be negative")
+    if not args.interval_seconds:
+        refresh_snapshot()
+        return
+    from psycopg import OperationalError
+
+    while True:
+        try:
+            refresh_snapshot()
+        except (OSError, ValueError, OperationalError) as exc:
+            print(f"Snapshot refresh failed ({type(exc).__name__}); will retry.", flush=True)
+        time.sleep(args.interval_seconds)
 
 
 if __name__ == "__main__":
