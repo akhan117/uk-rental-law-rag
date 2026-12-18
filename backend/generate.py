@@ -40,10 +40,10 @@ Default to answering. If the excerpts support even a partial answer, give it and
 remaining gaps in "uncertainties". Only when nothing in the excerpts bears on the question at all
 should you say so - and then put exactly one short sentence in "short_answer" ("The retrieved
 sources don't cover this."), leave "applicable_law" and "how_it_applies" empty, and explain what
-is missing in "uncertainties". Keep the answer concise. Cite each distinct rule once, and avoid repeating it
-across fields. If a rule depends on an exception or condition, quote one complete sentence from the
-source that states both the condition and its scope. Put that quote on its own line and attach it in
-claim_evidence. Do not apply a condition from one subsection to a different subsection."""
+is missing in "uncertainties". Never write an essay about what the excerpts do or don't contain.
+
+Never carry a qualification across subsection boundaries. Present any limiting proviso as a verbatim
+sentence with evidence, separately from the rule. Keep each field concise."""
 
 
 def build_user_prompt(question: str, facts: dict | None, hits: list[dict],
@@ -224,7 +224,7 @@ def generate_answer(question: str, facts: dict | None, hits: list[dict],
 # Require the rule and its condition together. A quote that supports only the
 # first half can otherwise lend false authority to a qualifier from another law.
 _CONDITION = re.compile(
-    r"\b(?:if|unless|provided(?: that)?|only (?:when|where|in cases)|"
+    r"\b(?:unless|provided(?: that)?|only (?:if|when|where|in cases)|"
     r"subject to|on condition that|except (?:when|where|if)|as long as)\b",
     re.IGNORECASE,
 )

@@ -2,6 +2,9 @@
 the provider does with the schema."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from conftest import ANSWER, CHUNKS, json_reply
 
 import generate
@@ -77,17 +80,14 @@ def test_claim_evidence_must_match_the_answer_and_the_named_source():
 def test_adjacent_subsection_cannot_qualify_general_repair_duty(provider):
     # Dev regression from the live q05 answer. The quote belongs to subsection
     # (1B), which explicitly limits subsection (1A), not the general duty.
-    claim = ("The landlord must keep the structure and installations in repair, "
-             "provided the disrepair affects the tenant's enjoyment.")
-    evidence = {"chunk_id": "11-1B", "citation": "Landlord and Tenant Act 1985, s.11(1B)",
-                "text": "Nothing in subsection (1A) requires repair unless disrepair affects enjoyment."}
-    draft = dict(ANSWER, short_answer="The landlord must keep the structure in repair.",
-                 how_it_applies=claim,
+    path = Path(__file__).resolve().parents[1] / "eval" / "dev_claims.json"
+    case = json.loads(path.read_text(encoding="utf-8"))
+    claim, evidence = case["bad_claim"], case["source"]
+    draft = dict(ANSWER, short_answer=case["supported_rule"], how_it_applies=claim,
                  claim_evidence=[{"claim": claim, "quote": evidence["text"],
                                   "citation": evidence["citation"]}])
     provider(json_reply(draft))
-    answer = generate.generate_answer("What does section 11 require landlords to repair?",
-                                      None, [*_hits(), evidence])
+    answer = generate.generate_answer(case["question"], None, [*_hits(), evidence])
     assert answer["short_answer"] == draft["short_answer"]
     assert answer["how_it_applies"] == ""
     assert "did not verify" in answer["uncertainties"]

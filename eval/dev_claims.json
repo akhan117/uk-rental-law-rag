@@ -1,0 +1,11 @@
+{
+  "gold_id": "q05",
+  "question": "What must a landlord keep in repair under section 11 of the Landlord and Tenant Act 1985?",
+  "supported_rule": "The landlord must keep the structure in repair.",
+  "bad_claim": "The landlord must keep the structure and installations in repair, provided the disrepair affects the tenant's enjoyment.",
+  "source": {
+    "chunk_id": "11-1B",
+    "citation": "Landlord and Tenant Act 1985, s.11(1B)",
+    "text": "Nothing in subsection (1A) requires repair unless disrepair affects enjoyment."
+  }
+}
