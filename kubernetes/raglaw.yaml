@@ -36,7 +36,7 @@ spec:
                   key: OLLAMA_URL
           startupProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: http
             periodSeconds: 5
             failureThreshold: 60

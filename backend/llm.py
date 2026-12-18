@@ -536,11 +536,15 @@ def warm_up() -> dict:
     if cfg.hosted:
         return {"ready": True, "gpu": None}
     try:
-        _http().post(f"{cfg.base_url}/api/generate", timeout=180.0, json={
+        response = _http().post(f"{cfg.base_url}/api/generate", timeout=180.0, json={
             "model": cfg.model, "prompt": "ok", "stream": False,
             "think": False, "options": {"num_predict": 1}})
-        ps = _http().get(f"{cfg.base_url}/api/ps", timeout=10.0).json()
-        loaded = [m for m in ps.get("models", []) if m.get("name") == cfg.model]
-        return {"ready": True, "gpu": bool(loaded and loaded[0].get("size_vram", 0) > 0)}
+        _raise_for(response)
+        status = _http().get(f"{cfg.base_url}/api/ps", timeout=10.0)
+        _raise_for(status)
+        loaded = next((model for model in status.json().get("models", [])
+                       if model.get("name") == cfg.model), None)
+        return {"ready": loaded is not None,
+                "gpu": loaded.get("size_vram", 0) > 0 if loaded is not None else None}
     except Exception:  # noqa: BLE001 - warming is an optimisation, never fatal
         return {"ready": False, "gpu": None}

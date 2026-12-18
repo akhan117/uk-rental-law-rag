@@ -203,3 +203,8 @@ def test_ollama_chat_translates_tool_messages(provider):
 def test_hosted_warm_up_makes_no_call():
     # The autouse fixture's transport fails on any request.
     assert llm.warm_up() == {"ready": True, "gpu": None}
+
+def test_ollama_warm_up_requires_the_configured_model_to_load(provider):
+    provider({"response": ""}, {"models": [{"name": "different-model", "size_vram": 42}]},
+             provider="ollama")
+    assert llm.warm_up() == {"ready": False, "gpu": None}

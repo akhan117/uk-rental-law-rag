@@ -818,6 +818,29 @@ generation, not to extend the wait.
 - **Not legal advice**, and no regulated-activity compliance layer — this is a demo of grounding
   mechanics, not a production legal product.
 
+## Release 2 Stage 0: claim and latency checks
+
+Run `pytest tests/test_generate.py` for the known section 11 qualification
+regression in `eval/dev_claims.json`. The live Gemini q05 answer omitted the
+misapplied condition. I reviewed four live answers and their three displayed
+quote links. All three links supported their claims. One answer had no
+displayed quote, and the guard does not cover every possible unsupported inference.
+
+The unchanged 62-question generation gate passed with 15/24 correct citations
+and 1/24 hallucination flags. The Chroma retrieval gate also passed at 20/24.
+For local speed use Ollama with answer caching disabled and run
+`python eval/benchmark.py --n 30` after `/ready` returns 200. The original
+three-question eval was 36.605s median and 45.716s p95. An initial follow-up on
+the same three questions was 8.936s median and 23.742s p95. Its larger follow-up
+with 24 scored in-scope questions was 19.608s median and 32.552s p95.
+The RTX 3070 held the entire model at a 4096-token context. A sustained run
+showed active NVIDIA software thermal throttling at 88.75 C (255 MHz graphics
+clock). The release speed target remains unmet.
+
+Groq returned the same HTTP 403 and network-denial message for the model
+catalogue with and without the key and for the selected model lookup.
+A second key was not tested. Fast-mode speed and cost remain unmeasured.
+
 ## Release 2 Stage 1: optional PostgreSQL retrieval
 
 Provision a local PostgreSQL database with pgvector available. Install
@@ -887,7 +910,10 @@ the native loop. Both engines use the same prompts, tools, round limit,
 citation checks and RAG fallback. Compare the same model and corpus with
 `python eval/run_eval.py --mode agent --ids q01,q05,q11 --out RESULTS.json`.
 Gemini returned HTTP 400 during tool follow-ups and 429 rate limits on both
-engines. The six scripted agent checks passed on LangGraph.
+engines. The six scripted agent checks passed on LangGraph. In 20 warmed
+scripted replays per engine, both produced the same sourced answer with one
+tool call. Median replay time was 4.501ms native and 9.937ms LangGraph. These
+times exclude real model serving.
 
 `kubernetes/raglaw.yaml` defines the Deployment and Service. On a running
 local cluster, build and load `uk-rental-law-rag:local` into its image store.
@@ -898,4 +924,5 @@ Load a second locally tagged app image and roll it out with `kubectl set image
 deployment/raglaw raglaw=uk-rental-law-rag:next`; verify readiness and check the
 running image. Roll back with `kubectl rollout undo deployment/raglaw` and
 verify the restored image and `/ready`. No local cluster was available on the
-test machine, so rollout and rollback were not run there.
+test machine, so rollout and rollback were not run there. The Deployment and
+Service passed strict Kubernetes 1.33 schema validation.
