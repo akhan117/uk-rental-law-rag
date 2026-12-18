@@ -16,7 +16,7 @@ rem Windows lets you double-click a file inside a ZIP without extracting it; it
 rem then runs from a temporary folder with none of the other files beside it.
 if not exist "requirements.txt" goto :not_extracted
 if not exist "backend\main.py" goto :not_extracted
-echo "%CD%" | find /i "\Temp1_" >nul && goto :not_extracted
+echo "%CD%" | "%SystemRoot%\System32\find.exe" /i "\Temp1_" >nul && goto :not_extracted
 
 rem Everything installed lives in one folder outside this one. Inside a synced
 rem Desktop or Documents folder (OneDrive) ~1GB of Python files would be
@@ -283,7 +283,7 @@ set /a WAITED=0
 curl -s -f -o nul -m 2 --noproxy "*" "http://127.0.0.1:%PORT%/health" && goto :open_app
 rem Stop waiting as soon as the server has quit: its log says why.
 if defined SERVER_PID (
-    tasklist /fi "PID eq %SERVER_PID%" /nh 2>nul | find /i "python" >nul || goto :fail_start
+    tasklist /fi "PID eq %SERVER_PID%" /nh 2>nul | "%SystemRoot%\System32\find.exe" /i "python" >nul || goto :fail_start
 )
 set /a WAITED+=1
 if %WAITED% geq 240 goto :fail_start

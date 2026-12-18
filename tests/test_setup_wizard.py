@@ -29,7 +29,7 @@ def test_set_env_updates_existing_file_and_appends_missing_keys(tmp_path):
         "LLM_PROVIDER=ollama", "# LLM_PROVIDER=commented", "RAG_TIMEOUT=30", "NEW_KEY=v"]
 
 
-@pytest.mark.parametrize("status,expected", [(200, True), (401, False), (503, None)])
+@pytest.mark.parametrize("status,expected", [(200, True), (401, False), (403, None), (503, None)])
 def test_check_groq_key(monkeypatch, status, expected):
     monkeypatch.setattr(wiz.httpx, "get", lambda *a, **k: httpx.Response(status))
     assert wiz.check_groq_key("gsk_x") is expected
@@ -51,6 +51,7 @@ def _run(monkeypatch, tmp_path, answers, key_ok=True):
     monkeypatch.setattr(wiz, "check_groq_key", lambda k: key_ok if k == "gsk_good" else False)
     it = iter(answers)
     monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
+    monkeypatch.setattr(wiz.getpass, "getpass", lambda prompt="": next(it))
     return wiz.main(), env.read_text() if env.exists() else ""
 
 
@@ -59,10 +60,12 @@ def test_private_mode(monkeypatch, tmp_path):
     assert code == wiz.PRIVATE and "LLM_PROVIDER=ollama" in env
 
 
-def test_fast_mode_retries_a_bad_key(monkeypatch, tmp_path):
+def test_fast_mode_retries_a_bad_key(monkeypatch, tmp_path, capsys):
     code, env = _run(monkeypatch, tmp_path, ["1", "gsk_bad", "'gsk_good'"])
     assert code == wiz.FAST
     assert "LLM_PROVIDER=groq" in env and "GROQ_API_KEY=gsk_good" in env
+    output = capsys.readouterr()
+    assert "gsk_bad" not in output.out + output.err and "gsk_good" not in output.out + output.err
 
 
 def test_fast_mode_can_go_back_to_private(monkeypatch, tmp_path):
@@ -120,4 +123,5 @@ def test_keep_existing_asks_when_nothing_was_chosen(monkeypatch, tmp_path):
     monkeypatch.setattr(wiz, "ENV_FILE", tmp_path / "nothing-here")
     it = iter(["fast", ""] + ["2"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(it))
+    monkeypatch.setattr(wiz.getpass, "getpass", lambda prompt="": next(it))
     assert wiz.main(["--keep-existing"]) == wiz.PRIVATE

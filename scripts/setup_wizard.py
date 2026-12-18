@@ -15,10 +15,12 @@ kept without asking again.
 """
 from __future__ import annotations
 
+import getpass
 import platform
 import shutil
 import subprocess
 import sys
+import warnings
 import webbrowser
 from pathlib import Path
 
@@ -113,14 +115,21 @@ def check_groq_key(key: str) -> bool | None:
         r = httpx.get(GROQ_MODELS_URL, headers={"Authorization": f"Bearer {key}"}, timeout=15)
     except httpx.HTTPError:
         return None
-    if r.status_code in (401, 403):
+    if r.status_code == 401:
         return False
     return True if r.is_success else None
 
 
-def ask(prompt: str) -> str:
+def ask(prompt: str, *, secret: bool = False) -> str:
     try:
+        if secret:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                return getpass.getpass(prompt).strip()
         return input(prompt).strip()
+    except getpass.GetPassWarning:
+        print("This terminal cannot hide your key; double-click the setup file in a new window.")
+        raise SystemExit(CANCELLED) from None
     except (EOFError, KeyboardInterrupt):
         print()
         raise SystemExit(CANCELLED) from None
@@ -157,7 +166,7 @@ def get_groq_key() -> str | None:
     print()
     webbrowser.open(GROQ_KEYS_URL)
     while True:
-        key = ask("Your key (or just press Enter to go back): ").strip("\"' ")
+        key = ask("Your key is hidden (or press Enter to go back): ", secret=True).strip("\"' ")
         if not key:
             return None
         print("Checking the key...")
@@ -166,7 +175,7 @@ def get_groq_key() -> str | None:
             print("The key works.")
             return key
         if ok is None:
-            print("Couldn't reach Groq to check it (is the internet on?). Saving it anyway.")
+            print("Couldn't verify access to Groq. You can run setup again to choose Private if Fast does not work.")
             return key
         print("Groq didn't accept that key. Copy it again - all of it, it starts with gsk_ -")
         print("and paste it here.")
