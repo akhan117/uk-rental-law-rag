@@ -83,3 +83,73 @@
 
 ## Summary
 Core Release 1 behaviour works on the real backend: grounded answers with citations, correct abstention, repeal flagging, both retrieval and generation gates pass without changes to thresholds. The weak spots are claim-level support (AC12), local speed (AC16) and a stale README number. About a third of the criteria still need clean machines, Docker/WSL or LangGraph installed and cannot be called passed.
+
+---
+
+# Targeted retest: AC12 and AC17
+
+- **Scope:** AC12, AC17 and Finding 4 only. Not a full pass, so this says nothing about release readiness.
+- **Commit tested:** 0492ef0 (code identical to 93e7123). **Date:** 2026-12-23. **Skill used:** ai-testing.
+- **Setup:** real backend, Standard mode, local Ollama qwen3:4b, Chroma, 408 chunks, answer cache off so repeats are real. No hosted calls.
+- **Result: AC12 FAIL, AC17 PASS (local), Finding 4 resolved.** AC16 stays parked, so AC21 stays FAIL.
+
+| Item | Result | Evidence |
+|---|---|---|
+| AC12 | **FAIL** | The original question is fixed. Rewordings and nearby deposit questions still attach claims to law that does not support them. See R1-R3. |
+| AC17 | PASS | `check.sh` exit 0: 142 Python and 4 frontend tests. README line 107 says 142 and 4. Remote CI not checked. |
+| Finding 4 | Resolved | The "not yet used" text is gone. README now explains 362 parsed / 357 indexed (legislation only) against 408 in the full corpus. |
+
+## AC12 questions asked (27 requests)
+| Question | Runs | Judgement |
+|---|---|---|
+| Can my landlord keep my deposit for normal wear and tear? | 3 | Supported. One source, Sch. 10 para. 4A(5), no cases |
+| Can the landlord deduct from my deposit for fair wear and tear? | 1 | Supported, same answer |
+| Is my landlord allowed to withhold part of my deposit for ordinary wear and tear? | 1 | Supported, same answer |
+| Original question, case-law filter on | 1 | Abstained, correct |
+| can my landlord keep my deposit for normal wear & tear | 3 | 2 unsupported (s.213(7)), 1 abstained |
+| My landlord wants to keep my deposit because of normal wear and tear. Is that allowed? | 2 | 1 unsupported (s.213(7)), 1 abstained |
+| Can my landlord charge me for normal wear and tear? | 2 | 2 unsupported (Housing Act 1988 s.1(1A), Protection from Eviction Act s.1(3C)), no quotes |
+| Can my landlord keep my deposit for wear and tear at the end of the tenancy? | 1 | Unsupported, and says the opposite |
+| Can my landlord take money out of my deposit for worn carpets? | 2 | 2 abstained |
+| Can a landlord make deposit deductions for fair wear and tear? | 2 | 2 abstained |
+| How long does my landlord have to return my deposit? | 3 | 2 wrong, 1 supported but does not answer the question |
+| What can I do if my landlord did not protect my deposit? | 1 | First claim supported; second carries the wrong quote (s.214(5)) |
+| Can my landlord keep my deposit for damage I caused? | 1 | No quotes; s.214(5) is irrelevant |
+| Does my landlord have to protect my deposit in a scheme? | 1 | Right answer, but cites s.212, which does not impose that duty; no quotes |
+| Can my landlord keep my deposit for unpaid rent? | 1 | Abstained |
+| What must a landlord keep in repair under section 11...? | 2 | Supported, s.11(1) only |
+
+Wear-and-tear rewordings that miss the fixed pattern: 12 runs, 6 unsupported, 6 abstained, 0 correct.
+
+## Findings
+**R1. AC12, high: the fix matches one sentence shape, so small rewordings fail as before.**
+- Repro: Standard mode, ask "can my landlord keep my deposit for normal wear & tear" (`&` for "and").
+- Expected: the supported Sch. 10 para. 4A(5) answer, or an abstention.
+- Actual: "a landlord cannot retain the deposit for normal wear and tear" is quoted to s.213(7) ("...a deposit which consists of property other than money"). [2016] UKSC 40 and [2020] EWCA Civ 760 are back in the sources.
+- Cause: `backend/deposit_evidence.py` returns a prewritten answer when the whole question matches one pattern. The model is not called (0.0 s). Everything else takes the old path. This is also why the exact question is identical every time: it does not show that the model's grounding improved.
+
+**R2. AC12, high: a rewording gets the opposite legal answer.**
+- Repro: ask "Can my landlord keep my deposit for wear and tear at the end of the tenancy?" (one run).
+- Expected: wear and tear is excluded, or an abstention.
+- Actual: "The law allows landlords to retain deposits for wear and tear after the tenancy ends if they have followed proper procedures for deposit protection as required by section 213". Not supported by any source shown.
+
+**R3. AC12, high: wrong deadline for returning a deposit.**
+- Repro: ask "How long does my landlord have to return my deposit?" (wrong in 2 of 3 runs).
+- Expected: the deposit-return rule, or an abstention.
+- Actual: "30 days from when they receive your deposit to return it", quoted to s.213(3), which is the deadline for complying with the scheme's initial requirements. `unsupported_citations` was empty, so the citation check did not catch it.
+
+**R4. New, medium: `/ready` stays 503 if Ollama starts after the app.**
+- Repro: stop Ollama, start the app, then start Ollama. `/ready` was still 503 80 s later; restarting the app fixed it in 18 s.
+- Expected: readiness recovers when the model becomes available.
+- Actual: the model is checked once at startup (`main.py` lifespan). Not checked against the launcher or Kubernetes.
+
+**R5. Observation, low:** the prewritten answer never says yes or no, and does not mention that para. 4A covers absent or unresponsive landlords and tenants. It does say it does not know whether the procedure applies.
+
+**R6. Observation, low:** at least 6 of the 27 requests abstained with "the model returned an incomplete answer". Safe, but these users get no help.
+
+## Regression check
+- No regression found. R1-R3 run on code this fix did not change, so they are most likely existing faults, but the old commit was not re-run to prove it.
+- Of the 62 gate questions, none matches the deposit pattern and only the section 11 question touches the changed code; it was supported in 2 of 2 runs. The gate therefore does not test the deposit fix. The move from 2/30 to 3/30 is probably run-to-run variation, not proven.
+
+## Not tested
+Full 62-question and retrieval gates (builder's results not re-run), agent mode, streaming, web UI, pgvector, hosted models, remote CI, AC16, and every other criterion.
